@@ -1,10 +1,16 @@
 import { Router } from 'express'
-import { authenticate, requireAdmin } from '../middleware/auth.js'
+import { authenticate } from '../middleware/auth.js'
 import { asyncHandler } from '../utils/asyncHandler.js'
 import { requireVideoEntitlement } from '../middleware/requireEntitlement.js'
 import * as c from '../controllers/videoController.js'
 
 const router = Router()
+
+// Stream HLS AES-128 Encrypted Playlist & Segments
+router.get('/:videoId/hls/manifest.m3u8', authenticate, requireVideoEntitlement, asyncHandler(c.getHlsManifest))
+
+router.get('/:videoId/hls/:segment', c.verifyStreamToken, asyncHandler(c.getHlsSegment))
+
 router.use(authenticate)
 
 // Watch-limit + entitlement are both checked BEFORE a presigned URL is ever
@@ -21,11 +27,7 @@ router.post('/:videoId/watch-event', asyncHandler(c.reportWatchEvent))
 // Protected by requireVideoEntitlement (purchased plan or admin) + watch quota check
 router.get('/:videoId/key', requireVideoEntitlement, asyncHandler(c.getVideoKey))
 
-// Stream HLS AES-128 Encrypted Playlist & Segments
-router.get('/:videoId/hls/manifest.m3u8', requireVideoEntitlement, asyncHandler(c.getHlsManifest))
-router.get('/:videoId/hls/:segment', requireVideoEntitlement, asyncHandler(c.getHlsSegment))
 
-// Transcode video into AES-128 HLS (Admin only)
-router.post('/:videoId/transcode-hls', requireAdmin, asyncHandler(c.transcodeVideoHls))
+
 
 export default router

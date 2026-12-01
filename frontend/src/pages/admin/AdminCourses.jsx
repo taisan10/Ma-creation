@@ -823,7 +823,7 @@ function VideosSection({
       } catch (_) {
         // Silent fail on background poll
       }
-    }, 4000)
+    }, 8000)
 
     return () => {
       isMounted = false

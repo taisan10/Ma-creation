@@ -68,7 +68,7 @@ export async function authenticate(req, res, next) {
       }
 
       const user = await User.findById(session.user).select(
-        "role isActive lockedUntil email",
+        "role isActive lockedUntil email playbackLocked",
       );
       if (!user || !user.isActive) {
         return next(
@@ -100,6 +100,7 @@ export async function authenticate(req, res, next) {
         id: user._id.toString(),
         email: user.email,
         role: user.role,
+        playbackLocked: Boolean(user.playbackLocked),
         playbackSessionId: session._id,
       };
       return next();
@@ -128,7 +129,7 @@ export async function authenticate(req, res, next) {
 
     // 2. Active status check
     const user = await User.findById(payload.sub).select(
-      "role isActive lockedUntil",
+      "role isActive lockedUntil playbackLocked",
     );
     if (!user || !user.isActive) {
       return next(
@@ -155,6 +156,7 @@ export async function authenticate(req, res, next) {
       id: user._id.toString(),
       email: payload.email,
       role: user.role,
+      playbackLocked: Boolean(user.playbackLocked),
       jti: payload.jti,
       sessionId: payload.sessionId,
     };

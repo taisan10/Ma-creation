@@ -10,9 +10,6 @@
     "seed:loadtest": "node src/scripts/seed-load-test-data.js",
     "diagnose:scans": "node src/scripts/diagnose-db-scans.js",
     "db:indexes": "node src/scripts/ensure-indexes.js",
-    "test:k6:smoke": "k6 run load-tests/quick-smoke.js",
-    "test:k6:students": "k6 run load-tests/student-workflow.js",
-    "transcode:hls": "node src/scripts/transcodeExistingVideos.js",
     "check": "node --check src/server.js"
   },
   "dependencies": {
@@ -25,7 +22,6 @@
     "dotenv": "16.4.7",
     "express": "5.1.0",
     "express-rate-limit": "8.7.0",
-    "fluent-ffmpeg": "2.1.3",
     "helmet": "8.1.0",
     "ioredis": "6.0.0",
     "jsonwebtoken": "9.0.3",

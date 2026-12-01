@@ -20,7 +20,7 @@ async function processTranscodeJob(job) {
   }
 
   // 🛡️ Check if video was deleted from MongoDB while in queue
-  const videoExists = await Video.findById(videoId);
+  const videoExists = await Video.findById(videoId).select("_id course").lean();
   if (!videoExists) {
     console.log(`[Worker] ⚠️ Video ${videoId} was deleted from database. Skipping and cleaning NVMe.`);
     try {
@@ -49,7 +49,7 @@ async function processTranscodeJob(job) {
 
     // 3. Generate AES-128 Key & Info file
   console.log(`[Worker] Generating unique AES-128 DRM Key...`);
-  const { keyInfoPath } = await TranscodeService.setupDrmKey(videoId, uploadDir);
+  const { keyInfoPath, keyHex, ivHex } = await TranscodeService.setupDrmKey(videoId, uploadDir);
 
   // 4. Run FFmpeg ABR Transcoding (1080p, 720p, 360p)
   let lastProgress = 5;
@@ -59,10 +59,10 @@ async function processTranscodeJob(job) {
     keyInfoPath,
     totalDurationSeconds: meta.durationSeconds,
     onProgress: async (progress) => {
-      if (progress - lastProgress >= 5) {
+      if (progress - lastProgress >= 25) {
         lastProgress = progress;
         // Check if video was deleted mid-transcode by admin
-        const updated = await Video.findByIdAndUpdate(videoId, { processingProgress: progress });
+        const updated = await Video.findByIdAndUpdate(videoId, { processingProgress: progress }).select("_id").lean();
         if (!updated) {
           console.log(`[Worker] ⚠️ Video ${videoId} was deleted mid-transcode. Aborting and cleaning NVMe.`);
           try { fs.rmSync(uploadDir, { recursive: true, force: true }); } catch {}
@@ -79,8 +79,7 @@ async function processTranscodeJob(job) {
 
    // 5. Phase 4: Upload HLS to MinIO (Excludes enc.key automatically)
     if (!courseId) {
-      const vDoc = await Video.findById(videoId).select("course");
-      courseId = vDoc?.course?.toString() || "default";
+      courseId = videoExists?.course?.toString() || "default";
     }
     const { hlsDirectory, hlsManifestKey } = await TranscodeService.uploadHlsToMinio({
       videoId,
@@ -90,6 +89,8 @@ async function processTranscodeJob(job) {
     // 6. Mark Video as READY in MongoDB and activate for students
     await Video.findByIdAndUpdate(videoId, {
       status: "READY",
+      encryptionKeyHex: keyHex,
+      encryptionIvHex: ivHex,
       isHlsReady: true,
       hlsDirectory,
       hlsManifestKey,

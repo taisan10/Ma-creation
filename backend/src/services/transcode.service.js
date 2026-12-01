@@ -2,7 +2,6 @@ import crypto from "crypto";
 import fs from "fs";
 import path from "path";
 import { spawn } from "child_process";
-import Video from "../models/LMS/Video.js";
 import { minioClient, VIDEO_BUCKET } from "../config/minio.js";
 
 
@@ -63,11 +62,6 @@ ffprobe.on("close", (code)=>{
     const keyHex = encryptionKey.toString("hex");
     const ivHex = encryptionIv.toString("hex");
 
-    // Save in DB (Protected by select: false in schema)
-    await Video.findByIdAndUpdate(videoId, {
-      encryptionKeyHex: keyHex,
-      encryptionIvHex: ivHex,
-    });
 
     const keyPath = path.join(uploadDir, "enc.key");
     const keyInfoPath = path.join(uploadDir, "enc.keyinfo");

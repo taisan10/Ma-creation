@@ -13,19 +13,7 @@ export const minioClient = new MinioClient({
   secretKey: env.minioSecretKey
 })
 
-// A second, "public-facing" client is used ONLY to build presigned URLs that
-// the user's browser can actually reach. Its endpoint/SSL settings point at
-// your public Nginx-fronted domain (see env-additions.txt), not 127.0.0.1 --
-// the MinIO Node SDK bakes host+protocol into the presigned URL it returns,
-// so if we used the internal client for presigning, users would get an
-// unreachable `http://127.0.0.1:9000/...` link.
-export const minioPublicClient = new MinioClient({
-  endPoint: env.minioPublicEndpoint,
-  port: env.minioPublicUseSSL ? 443 : 9000,
-  useSSL: env.minioPublicUseSSL,
-  accessKey: env.minioAccessKey,
-  secretKey: env.minioSecretKey
-})
+
 
 const BUCKET = env.minioBucket
 

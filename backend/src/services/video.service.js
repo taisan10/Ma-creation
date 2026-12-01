@@ -1,7 +1,6 @@
-import { randomUUID, createHmac } from 'crypto'
+import { randomUUID } from 'crypto'
 import { AppError } from '../utils/AppError.js'
 import { env } from '../config/env.js'
-import { minioPublicClient, VIDEO_BUCKET } from '../config/minio.js'
 import WatchLog from '../models/LMS/WatchLog.js'
 import PlaybackSession from '../models/LMS/PlaybackSession.js'
 import Video from '../models/LMS/Video.js'
@@ -13,10 +12,12 @@ export class VideoService {
 
   //  * Request a secure, time-bound playback token enforcing max watch limit and lock status
  
-  static async requestPlaybackToken({ video, userId, ip, userAgent }) {
-    const user = await User.findById(userId)
-    if (user?.playbackLocked) {
-      const lastIncident = await SecurityIncident.findOne({ user: userId, status: 'pending_review' }).sort({ createdAt: -1 })
+  static async requestPlaybackToken({ video, userId, ip, userAgent, playbackLocked }) {
+    if (playbackLocked) {
+      const lastIncident = await SecurityIncident.findOne({ user: userId, status: 'pending_review' })
+      .sort({ createdAt: -1 })
+      .select('lastWatchedSeconds')
+        .lean()
       const lastSecs = lastIncident?.lastWatchedSeconds || 0
       throw new AppError(
         `Playback is locked due to suspected screen recording or capture attempt. Please wait for Admin approval to resume from ${Math.floor(lastSecs / 60)}m ${lastSecs % 60}s.`,
@@ -29,6 +30,8 @@ export class VideoService {
     const maxAllowedSeconds = (video.durationSeconds || 0) * multiplier
 
     const existingLog = await WatchLog.findOne({ user: userId, video: video._id })
+    .select('totalWatchedSeconds')
+  .lean()
     const currentSeconds = existingLog?.totalWatchedSeconds || 0
 
     if (maxAllowedSeconds > 0 && currentSeconds >= maxAllowedSeconds) {
@@ -39,6 +42,9 @@ export class VideoService {
       )
     }
 
+    if (!video.isHlsReady || !video.hlsManifestKey) {
+      throw new AppError('HLS stream not ready for this video', 409, 'HLS_NOT_READY')
+    }
     const token = randomUUID()
     const ttlSeconds = env.videoPlaybackUrlTtlSeconds
     const expiresAt = new Date(Date.now() + ttlSeconds * 1000)
@@ -53,9 +59,7 @@ export class VideoService {
       userAgent,
     })
 
-    const url = (video.isHlsReady && video.hlsManifestKey)
-      ? `/api/videos/${video._id}/hls/manifest.m3u8`
-      : await minioPublicClient.presignedGetObject(VIDEO_BUCKET, video.minioObjectKey, ttlSeconds)
+    const url = `/api/videos/${video._id}/hls/manifest.m3u8`
     const remainingSeconds = Math.max(0, maxAllowedSeconds - currentSeconds)
 
     return {
@@ -71,22 +75,13 @@ export class VideoService {
     }
   }
 
-  /**
-   * Derive a deterministic, military-grade 16-byte AES-128 key for a video using HMAC-SHA256
-   */
-  static getVideoKeyBuffer(videoId) {
-    return createHmac('sha256', env.videoDrmSecret || env.jwtSecret)
-      .update(String(videoId))
-      .digest()
-      .subarray(0, 16)
-  }
+ 
 
   /**
    * Secure key delivery: Verifies entitlement and watch quota before serving AES-128 key
    */
-  static async getVideoKey({ video, userId, req }) {
-    const user = await User.findById(userId)
-    if (user?.playbackLocked) {
+  static async getVideoKey({ video, userId, req, playbackLocked }) {
+    if (playbackLocked) {
       throw new AppError('Playback locked by security policy. Admin approval required.', 403, 'PLAYBACK_LOCKED')
     }
 
@@ -107,6 +102,8 @@ export class VideoService {
 
     if (maxAllowedSeconds > 0) {
       const existingLog = await WatchLog.findOne({ user: userId, video: video._id })
+      .select('totalWatchedSeconds')
+      .lean()
       const currentSeconds = existingLog?.totalWatchedSeconds || 0
       if (currentSeconds >= maxAllowedSeconds) {
         throw new AppError('Watch limit reached for this video. Key delivery denied.', 403, 'WATCH_LIMIT_REACHED')
@@ -114,13 +111,11 @@ export class VideoService {
     }
 
     // 2. Fetch Actual AES-128 key from MongoDB (Explicity selecting hidden key field)
-    const videoWithKey = await Video.findById(video._id).select("+encryptionKeyHex");
-    if(videoWithKey?.encryptionKeyHex){
-      return Buffer.from(videoWithKey.encryptionKeyHex,'hex');
+    if(!video.encryptionKeyHex){
+      throw new AppError('Encryption key missing for this video', 404, 'KEY_NOT_FOUND');
     }
 
-    // fallback for Legacy videos:
-    return this.getVideoKeyBuffer(video._id)
+   return Buffer.from(video.encryptionKeyHex, 'hex');
   }
 
   
@@ -174,11 +169,15 @@ export class VideoService {
       })
 
       // 3. Find latest watch progress to preserve exact time
-      const watchLog = await WatchLog.findOne({ user: userId, video: videoId })
+      const watchLog = await WatchLog.findOneAndUpdate(
+       { user: userId, video: videoId },
+        { $push: { history: { startedAt: new Date(), suspicious: true, reason: type } } },
+        { upsert: true, new: true  }
+      ).select('totalWatchedSeconds').lean()
       const lastWatchedSeconds = watchLog?.totalWatchedSeconds || 0
 
       // 4. Create SecurityIncident for Admin Review
-      const videoDoc = await Video.findById(videoId)
+      const videoDoc = await Video.findById(videoId).select('course').lean()
       await SecurityIncident.create({
         user: userId,
         video: videoId,
@@ -190,11 +189,7 @@ export class VideoService {
         status: 'pending_review',
       })
 
-      await WatchLog.findOneAndUpdate(
-        { user: userId, video: videoId },
-        { $push: { history: { startedAt: new Date(), suspicious: true, reason: type } } },
-        { upsert: true }
-      )
+      
       return { flagged: type, locked: true, lastWatchedSeconds }
     }
 

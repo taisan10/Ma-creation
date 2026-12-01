@@ -5,7 +5,7 @@ export const env = {
   clientUrl: process.env.CLIENT_URL || "http://localhost:5173",
   mongoUri: process.env.MONGODB_URI,
   jwtSecret: process.env.JWT_SECRET,
-  videoDrmSecret: process.env.VIDEO_DRM_SECRET || process.env.JWT_SECRET,
+  streamTokenSecret: process.env.STREAM_TOKEN_SECRET || process.env.JWT_SECRET,
   razorpayKeyId: process.env.RAZORPAY_KEY_ID,
   razorpayKeySecret: process.env.RAZORPAY_KEY_SECRET,
   razorpayWebhookSecret: process.env.RAZORPAY_WEBHOOK_SECRET,
@@ -22,14 +22,6 @@ export const env = {
   minioAccessKey: process.env.MINIO_ACCESS_KEY,
   minioSecretKey: process.env.MINIO_SECRET_KEY,
   minioBucket: process.env.MINIO_BUCKET || "ma-course-videos",
-  minioPublicEndpoint:
-    process.env.MINIO_PUBLIC_ENDPOINT ||
-    process.env.MINIO_ENDPOINT ||
-    "127.0.0.1",
-  minioPublicUseSSL:
-    String(
-      process.env.MINIO_PUBLIC_USE_SSL ?? process.env.MINIO_USE_SSL,
-    ).toLowerCase() === "true",
   videoWatchMultiplier: Number(process.env.VIDEO_WATCH_MULTIPLIER || 2),
   videoPlaybackUrlTtlSeconds: Number(
     process.env.VIDEO_PLAYBACK_URL_TTL_SECONDS || 360,

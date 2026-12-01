@@ -7,17 +7,6 @@ import { minioClient, VIDEO_BUCKET } from "../config/minio.js";
 
 // 🛡️ Helper: Safely purge MinIO video artifacts (original + HLS directory)
 async function deleteMinioVideoAssets(video) {
-  if (video.minioObjectKey && !video.minioObjectKey.startsWith("pending/")) {
-    await minioClient
-      .removeObject(VIDEO_BUCKET, video.minioObjectKey)
-      .catch((err) => {
-        console.error(
-          `[minio] failed to remove object ${video.minioObjectKey}:`,
-          err.message,
-        );
-      });
-  }
-
   const remoteDir =
     video.hlsDirectory ||
     (video.course ? `courses/${video.course}/${video._id}/hls` : null);
@@ -59,14 +48,13 @@ export class CourseService {
     const courses = await Course.find({ category: category._id });
     const courseIds = courses.map((c) => c._id);
 
-    const videos = await Video.find({ course: { $in: courseIds } });
-    for (const video of videos) {
-      await deleteMinioVideoAssets(video);
-    }
-
+    const videos = await Video.find({ course: { $in: courseIds } })
+      .select("_id course hlsDirectory")
+      .lean();
     await Video.deleteMany({ course: { $in: courseIds } });
     await Course.deleteMany({ category: category._id });
     await category.deleteOne();
+    await Promise.allSettled(videos.map((v) => deleteMinioVideoAssets(v)));
   }
 
   // Course operations
@@ -105,12 +93,12 @@ export class CourseService {
     const course = await Course.findById(courseId);
     if (!course) throw new AppError("Course not found", 404, "NOT_FOUND");
 
-    const videos = await Video.find({ course: course._id });
-    for (const video of videos) {
-      await deleteMinioVideoAssets(video);
-    }
+    const videos = await Video.find({ course: course._id })
+      .select("_id course hlsDirectory")
+      .lean();
     await Video.deleteMany({ course: course._id });
     await course.deleteOne();
+    await Promise.allSettled(videos.map((v) => deleteMinioVideoAssets(v)));
   }
 
   // Video operations
@@ -157,7 +145,7 @@ export class CourseService {
 
   static async listVideosAdmin(courseId) {
     const filter = courseId ? { course: courseId } : {};
-    return await Video.find(filter).sort({ order: 1, createdAt: 1 });
+    return await Video.find(filter).sort({ order: 1, createdAt: 1 }).lean();
   }
 
   static async deleteVideo(videoId) {
@@ -251,6 +239,6 @@ export class CourseService {
       .select(
         "title description order durationSeconds thumbnailUrl maxWatchMultiplier isHlsReady",
       )
-      .sort({ order: 1, createdAt: 1 });
+      .sort({ order: 1, createdAt: 1 }).lean();
   }
 }

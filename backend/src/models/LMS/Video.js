@@ -42,12 +42,8 @@ const schema = new mongoose.Schema(
     },
 
 
-    // Path INSIDE the private MinIO bucket, e.g. "courses/<courseId>/<uuid>.mp4".
-    // Never expose this raw key to the frontend -- only ever hand out a
-    // presigned URL generated from it, on demand, after entitlement +
-    // watch-count checks pass (see videoController in Part 5).
-    minioObjectKey: { type: String, required: false, trim: true },
-    fileSizeBytes: { type: Number },
+ // watch-count checks pass (see videoController in Part 5).
+     fileSizeBytes: { type: Number },
     mimeType: { type: String, default: "video/mp4" },
 
      // Per-video override of the global VIDEO_WATCH_MULTIPLIER env default (2).

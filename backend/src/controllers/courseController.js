@@ -30,10 +30,7 @@ export async function listVideosAdmin(req, res) {
   res.json({ success: true, videos })
 }
 
-export async function uploadVideoFile(req, res) {
-  const video = await CourseService.finalizeVideoUpload(req.params.id, req.uploadedVideo)
-  res.json({ success: true, video })
-}
+
 
 export async function deleteVideo(req, res) {
   await CourseService.deleteVideo(req.params.id)
