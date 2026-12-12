@@ -1,16 +1,23 @@
 import { AppError } from '../utils/AppError.js'
 import Course from '../models/LMS/Course.js'
-import Payment from '../models/LMS/Payment.js'
 import Video from '../models/LMS/Video.js'
-
+import Payment, { ENTITLED_PAYMENT_STATUSES } from '../models/LMS/Payment.js'
 
 export async function requireCourseEntitlement(req, res, next) {
   try {
-    const course = await Course.findOne({ _id: req.params.courseId, active: true })
+    const isAdmin = req.user?.role === 'admin'
+    const courseFilter = isAdmin 
+    ? { _id: req.params.courseId }
+    : { _id: req.params.courseId, active: true }
+
+    const course = await Course.findOne (courseFilter)
     if (!course) return next(new AppError('Course not found', 404, 'NOT_FOUND'))
 
-    const isAdmin = req.user?.role === 'admin'
-    const owns = isAdmin || await Payment.exists({ user: req.user.sub, plan: course.plan, status: { $in: ['paid', 'refund_failed'] } })
+   
+    const owns = isAdmin || await Payment.exists({ 
+      user: req.user.sub, 
+      plan: course.plan,
+      status: { $in:ENTITLED_PAYMENT_STATUSES } })
     if (!owns) {
       return next(new AppError('You have not purchased the plan that unlocks this course', 403, 'NOT_ENTITLED'))
     }
@@ -26,18 +33,30 @@ export async function requireCourseEntitlement(req, res, next) {
 
 export async function requireVideoEntitlement(req, res, next) {
   try {
-    const videoQuery =  Video.findOne({ _id: req.params.videoId, active: true })
+const isAdmin = req.user?.role === 'admin'
+const videoFilter = isAdmin
+? { _id: req.params.videoId }
+: { _id: req.params.videoId, active: true }
+
+
+    const videoQuery =  Video.findOne(videoFilter )
     if (req.path.endsWith('/key')) {
       videoQuery.select('+encryptionKeyHex')
     }
     const video = await videoQuery
     if (!video) return next(new AppError('Video not found or still processing', 404, 'NOT_FOUND'))
  
-    const course = await Course.findOne({ _id: video.course, active: true })
+      const courseFilter = isAdmin
+      ? { _id: video.course }
+      : { _id: video.course, active: true }
+
+    const course = await Course.findOne( courseFilter)
     if (!course) return next(new AppError('Course not found', 404, 'NOT_FOUND'))
  
-    const isAdmin = req.user?.role === 'admin'
-    const owns = isAdmin || await Payment.exists({ user: req.user.sub, plan: course.plan, status: { $in: ['paid', 'refund_failed'] }, })
+    const owns = isAdmin || await Payment.exists({ 
+      user: req.user.sub,
+       plan: course.plan, 
+       status: { $in: ENTITLED_PAYMENT_STATUSES }, })
     if (!owns) {
       return next(new AppError('You have not purchased the plan that unlocks this video', 403, 'NOT_ENTITLED'))
     }

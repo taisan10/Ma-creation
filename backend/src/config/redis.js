@@ -11,10 +11,10 @@ export const redisOptions = {
     maxRetriesPerRequest: null,
     enableReadyCheck: false, 
     password: redisPassword,
-       retryStrategy(times) {
-        if (times > 6) return null; // 3 baar try karne ke baad retry stop karega
-        return 2000;
-    },
+
+  retryStrategy(times) {
+    return Math.min(times * 2500, 30000); // 2.5s, 5s... max every 30s (never permanently dies)
+  },
 
      reconnectOnError(err) {
     const targetError = "READONLY";
@@ -31,9 +31,9 @@ redisConnection.on('connect',()=>{
     console.log('Redis Connected')
 })
 
-redisConnection.on('error',(err)=>{
-    console.log('Redis Error',err)
-})
+redisConnection.on("error", (err) => {
+  console.error("[Redis Error]", err.message);
+});
 
 redisConnection.on('reconnecting',()=>{
     console.log('Redis Reconnecting')

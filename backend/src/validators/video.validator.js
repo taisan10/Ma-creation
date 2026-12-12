@@ -72,4 +72,5 @@ export const watchEventSchema = z.object({
     .max(60, "Single heartbeat cannot exceed 60 seconds")
     .optional()
     .default(0),
+     positionSeconds: z.number().min(0).transform(Math.floor).optional(),
 });

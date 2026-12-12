@@ -1,35 +1,40 @@
-import rateLimit from 'express-rate-limit'
+import rateLimit, { ipKeyGenerator } from 'express-rate-limit'
 
-const isBypassed = () =>
-  process.env.NODE_ENV !== 'production' || process.env.LOAD_TEST_MODE === 'true'
+const HLS_SEGMENT_PATH_RE = /^\/api\/videos\/[^/]+\/hls\/([^/]+)$/
 
 /**
  * 1. Global DDoS / Traffic Limiter (Used in app.js)
  * Protects entire API against volumetric floods (1200 req / 15m in prod).
- * Excludes Swagger docs, public SSE events, and Razorpay webhook.
+ * Excludes Swagger docs, public SSE events, Razorpay webhook, healthcheck, and valid HLS chunks.
  */
 export const globalLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: isBypassed() ? 200000 : 1200,
+  max: 1200,
   standardHeaders: 'draft-8',
   legacyHeaders: false,
-  skip: (req) =>
-    isBypassed() ||
-    req.path === '/api/public/events' ||
-    req.path.startsWith('/api-docs') ||
-    req.path === '/api/payments/webhook',
+  skip: (req) => {
+    if (
+      req.path === '/api/health' ||
+      req.path === '/api/public/events' ||
+      req.path.startsWith('/api-docs') ||
+      req.path === '/api/payments/webhook'
+    ) {
+      return true
+    }
+    const match = HLS_SEGMENT_PATH_RE.exec(req.path)
+    return Boolean(match && match[1] !== 'manifest.m3u8' && req.query?.st)
+  },
 })
 
 /**
  * Factory helper for targeted action limiters
  */
-function createActionLimiter(max, message) {
+function createActionLimiter(max, message, options = {}) {
   return rateLimit({
     windowMs: 15 * 60 * 1000,
-    max: isBypassed() ? 100000 : max,
+    max,
     standardHeaders: 'draft-8',
     legacyHeaders: false,
-    skip: isBypassed,
     message: {
       success: false,
       error: {
@@ -37,6 +42,7 @@ function createActionLimiter(max, message) {
         message,
       },
     },
+    ...options,
   })
 }
 
@@ -45,7 +51,7 @@ function createActionLimiter(max, message) {
  * Protects Argon2id CPU computation from brute-force & credential stuffing.
  */
 export const authLimiter = createActionLimiter(
-  10,
+  5,
   'Too many authentication attempts. Please try again after 15 minutes.'
 )
 
@@ -64,5 +70,18 @@ export const leadLimiter = createActionLimiter(
  */
 export const refundLimiter = createActionLimiter(
   5,
-  'Too many refund requests submitted from this IP. Please try again after 15 minutes.'
+  'Too many refund requests submitted from this IP. Please try again after 15 minutes.',
+)
+
+/**
+ * 5. Authenticated HLS Segment Limiter (1500 req / 15m per User ID)
+ * Supports 3-hour lecture streaming & shared WiFi without IP collisions.
+ */
+export const hlsSegmentLimiter = createActionLimiter(
+  1500,
+  'Too many video stream requests. Please slow down playback.',
+  {
+    keyGenerator: (req) =>
+      req.streamAuth?.sub ? `user:${req.streamAuth.sub}` : ipKeyGenerator(req.ip),
+  }
 )

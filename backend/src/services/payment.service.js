@@ -1,7 +1,7 @@
 import crypto from "crypto";
 import Razorpay from "razorpay";
 import Plan from "../models/CMS/Plan.js";
-import Payment from "../models/LMS/Payment.js";
+import Payment, { ENTITLED_PAYMENT_STATUSES } from "../models/LMS/Payment.js";
 import User from "../models/AUTH/User.js";
 import { RefundService } from "./refund.service.js";
 import { env } from "../config/env.js";
@@ -48,7 +48,7 @@ export class PaymentService {
 
     const ownershipQuery = {
       plan: plan._id,
-      status: "paid",
+      status: { $in: ENTITLED_PAYMENT_STATUSES },
       user: userId,
     };
     const existing = await Payment.findOne(ownershipQuery);

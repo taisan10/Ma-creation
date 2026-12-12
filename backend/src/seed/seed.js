@@ -604,6 +604,7 @@ await Service.insertMany(services);
 await Plan.insertMany(plans);
 await Page.insertMany(pages);
 await FAQ.insertMany(faqs);
+if (!env.adminEmail || !env.adminPassword) throw new Error("ADMIN_EMAIL & ADMIN_PASSWORD missing in .env");
 const passwordHash = await hashPassword(env.adminPassword);
 await User.findOneAndUpdate(
   { email: env.adminEmail },

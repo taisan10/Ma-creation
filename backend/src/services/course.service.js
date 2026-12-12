@@ -2,32 +2,11 @@ import { AppError } from "../utils/AppError.js";
 import Category from "../models/LMS/Category.js";
 import Course from "../models/LMS/Course.js";
 import Video from "../models/LMS/Video.js";
-import Payment from "../models/LMS/Payment.js";
-import { minioClient, VIDEO_BUCKET } from "../config/minio.js";
-
-// 🛡️ Helper: Safely purge MinIO video artifacts (original + HLS directory)
-async function deleteMinioVideoAssets(video) {
-  const remoteDir =
-    video.hlsDirectory ||
-    (video.course ? `courses/${video.course}/${video._id}/hls` : null);
-  if (remoteDir) {
-    try {
-      const stream = minioClient.listObjects(VIDEO_BUCKET, remoteDir, true);
-      const toDelete = [];
-      for await (const obj of stream) {
-        if (obj?.name) toDelete.push(obj.name);
-      }
-      if (toDelete.length > 0) {
-        await minioClient.removeObjects(VIDEO_BUCKET, toDelete);
-      }
-    } catch (err) {
-      console.error(
-        `[minio] failed to remove HLS objects for ${video._id}:`,
-        err.message,
-      );
-    }
-  }
-}
+import Payment, { ENTITLED_PAYMENT_STATUSES } from "../models/LMS/Payment.js";
+import WatchLog from "../models/LMS/WatchLog.js";
+import { env } from "../config/env.js";
+import { formatWatchProgress } from "../utils/watchProgress.util.js";
+import { purgeVideoArtifacts } from "../utils/videoCleanup.util.js";
 
 export class CourseService {
   // Category operations
@@ -45,7 +24,7 @@ export class CourseService {
     const category = await Category.findById(categoryId);
     if (!category) throw new AppError("Category not found", 404, "NOT_FOUND");
 
-    const courses = await Course.find({ category: category._id });
+    const courses = await Course.find({ category: category._id }).select("_id").lean();
     const courseIds = courses.map((c) => c._id);
 
     const videos = await Video.find({ course: { $in: courseIds } })
@@ -54,7 +33,15 @@ export class CourseService {
     await Video.deleteMany({ course: { $in: courseIds } });
     await Course.deleteMany({ category: category._id });
     await category.deleteOne();
-    await Promise.allSettled(videos.map((v) => deleteMinioVideoAssets(v)));
+    await Promise.allSettled(
+      videos.map((v) =>
+        purgeVideoArtifacts({
+          videoId: v._id,
+          courseId: v.course,
+          hlsDirectory: v.hlsDirectory,
+        }),
+      ),
+    );
   }
 
   // Course operations
@@ -65,6 +52,7 @@ export class CourseService {
     description,
     thumbnailUrl,
     order,
+    active,
   }) {
     if (!category || !plan || !title)
       throw new AppError(
@@ -79,6 +67,7 @@ export class CourseService {
       description,
       thumbnailUrl,
       order,
+      ...(typeof active === "boolean" ? { active } : {}),
     });
   }
 
@@ -98,7 +87,15 @@ export class CourseService {
       .lean();
     await Video.deleteMany({ course: course._id });
     await course.deleteOne();
-    await Promise.allSettled(videos.map((v) => deleteMinioVideoAssets(v)));
+    await Promise.allSettled(
+      videos.map((v) =>
+        purgeVideoArtifacts({
+          videoId: v._id,
+          courseId: v.course,
+          hlsDirectory: v.hlsDirectory,
+        }),
+      ),
+    );
   }
 
   // Video operations
@@ -149,51 +146,22 @@ export class CourseService {
   }
 
   static async deleteVideo(videoId) {
-    const video = await Video.findById(videoId);
+    const video = await Video.findById(videoId).select("_id course hlsDirectory");
     if (!video) throw new AppError("Video not found", 404, "NOT_FOUND");
 
-    // Permanently delete transcode job from BullMQ & Redis
-    try {
-      const { videoTranscodeQueue } = await import("../queues/video.queue.js");
-      const targetJobId = `transcode-${videoId}`;
-      const job = await videoTranscodeQueue.getJob(targetJobId);
-      if (job) {
-        try {
-          await job.remove();
-        } catch {
-          // If locked by active worker, force clean all Redis keys directly
-          const client = await videoTranscodeQueue.client;
-          await client.del(
-            `bull:video-transcode-queue:${targetJobId}`,
-            `bull:video-transcode-queue:${targetJobId}:lock`,
-          );
-          await client.lrem(
-            "bull:video-transcode-queue:active",
-            0,
-            targetJobId,
-          );
-          await client.lrem("bull:video-transcode-queue:wait", 0, targetJobId);
-        }
-      }
-    } catch {}
-
-    // Clean up local temp files on NVMe storage if still present
-    try {
-      const fs = (await import("fs")).default;
-      const tempDir = `/tmp/uploads/${videoId}`;
-      if (fs.existsSync(tempDir))
-        fs.rmSync(tempDir, { recursive: true, force: true });
-    } catch {}
-
-    await deleteMinioVideoAssets(video);
     await video.deleteOne();
+    await purgeVideoArtifacts({
+      videoId: video._id,
+      courseId: video.course,
+      hlsDirectory: video.hlsDirectory,
+    });
   }
 
   // Customer Course checks
   static async hasAnyPaidCourse(userId) {
     const paidPlanIds = await Payment.distinct("plan", {
       user: userId,
-      status: "paid",
+      status: { $in: ENTITLED_PAYMENT_STATUSES },
     });
     if (!paidPlanIds.length) return false;
     const count = await Course.countDocuments({
@@ -206,7 +174,7 @@ export class CourseService {
   static async listUserCourses(userId) {
     const paidPlanIds = await Payment.distinct("plan", {
       user: userId,
-      status: "paid",
+     status: { $in: ENTITLED_PAYMENT_STATUSES },
     });
     if (paidPlanIds.length === 0) return [];
 
@@ -234,11 +202,44 @@ export class CourseService {
     return Array.from(grouped.values());
   }
 
-  static async getCourseVideos(courseId) {
-    return await Video.find({ course: courseId, status: "READY", active: true })
+  static async getCourseVideos(courseId, userId = null) {
+    const videos = await Video.find({
+      course: courseId,
+      status: "READY",
+      active: true,
+    })
       .select(
         "title description order durationSeconds thumbnailUrl maxWatchMultiplier isHlsReady",
       )
-      .sort({ order: 1, createdAt: 1 }).lean();
+      .sort({ order: 1, createdAt: 1 })
+      .lean();
+
+    if (!userId || videos.length === 0) return videos;
+
+    const logs = await WatchLog.find({
+      user: userId,
+      video: { $in: videos.map((v) => v._id) },
+    })
+      .select(
+        "video totalWatchedSeconds lastPositionSeconds completedWatches lastWatchedAt",
+      )
+      .lean();
+
+    const logMap = new Map(logs.map((l) => [String(l.video), l]));
+
+    return videos.map((v) => {
+      const log = logMap.get(String(v._id));
+      const multiplier = v.maxWatchMultiplier ?? env.videoWatchMultiplier ?? 2;
+      const maxAllowedSeconds = (Number(v.durationSeconds) || 0) * multiplier;
+      return {
+        ...v,
+        ...formatWatchProgress({
+          durationSeconds: v.durationSeconds,
+          maxAllowedSeconds,
+          watchLog: log,
+        }),
+        lastWatchedAt: log?.lastWatchedAt || null,
+      };
+    });
   }
 }

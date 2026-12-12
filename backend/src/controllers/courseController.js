@@ -58,7 +58,7 @@ export async function listMyCourses(req, res) {
 }
 
 export async function getCourseVideos(req, res) {
-  const videos = await CourseService.getCourseVideos(req.course._id)
+  const videos = await CourseService.getCourseVideos(req.course._id, req.user?.sub)
   res.json({
     success: true,
     course: { _id: req.course._id, title: req.course.title, description: req.course.description },

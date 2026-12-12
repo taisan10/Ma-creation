@@ -52,3 +52,21 @@ export function getInitials(name?: string | null, fallback = "U"): string {
   return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
 }
 
+export const MAX_RECORDING_STRIKES = 3;
+export const MAX_SCREENSHOT_STRIKES = 5;
+
+export interface DrmStrikeCounters {
+  recordingStrikes?: number | null;
+  screenshotStrikes?: number | null;
+}
+
+export function formatDrmStrikes(user?: DrmStrikeCounters | null): string {
+  const rec = user?.recordingStrikes || 0;
+  const shot = user?.screenshotStrikes || 0;
+  return `Rec ${rec}/${MAX_RECORDING_STRIKES} · Shot ${shot}/${MAX_SCREENSHOT_STRIKES}`;
+}
+
+export function hasAnyDrmWarning(user?: DrmStrikeCounters | null): boolean {
+  return (user?.recordingStrikes || 0) > 0 || (user?.screenshotStrikes || 0) > 0;
+}
+

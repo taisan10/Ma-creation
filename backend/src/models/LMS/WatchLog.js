@@ -32,7 +32,15 @@ const schema = new mongoose.Schema(
     totalWatchedSeconds: { type: Number, default: 0 },
     lastWatchedAt: Date,
     history: [historyEntrySchema],
+
+    lastPositionSeconds: { type: Number, default: 0 },
+    completedWatches: { type: Number, default: 0 },
+    lastCompletedAt: Date,
+   
   },
+  
+
+
   { timestamps: true },
 );
 

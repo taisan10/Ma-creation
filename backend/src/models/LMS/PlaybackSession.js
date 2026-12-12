@@ -27,6 +27,7 @@ const schema = new mongoose.Schema(
     userAgent: String,
     flags: [{ type: String, maxLength: 60 }], // e.g. 'recording_suspected', 'incognito_suspected'
     maxAllowedSeconds: { type: Number, default: 0 },
+    videoDurationSeconds: { type: Number, default: 0 },
     
   },
   { timestamps: true },

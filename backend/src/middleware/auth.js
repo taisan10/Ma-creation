@@ -32,10 +32,10 @@ export async function authenticate(req, res, next) {
     )
   ) {
     // 🛡️ Security Check 1: Playback token ko sirf video routes par allow karein
-    if (!isVideoRoute) {
+       if (!isVideoRoute || requestPath.endsWith("/playback-token")) {
       return next(
         new AppError(
-          "Playback session token can only be used for video streaming",
+          "Login access token required to create a playback session",
           403,
           "FORBIDDEN",
         ),
@@ -54,10 +54,15 @@ export async function authenticate(req, res, next) {
       }
 
       // Video ID Binding check (Token usi video ka hona chahiye)
-      const videoIdMatch = requestPath.match(
-        /\/api\/videos\/([0-9a-fA-F]{24})/,
-      );
-      if (videoIdMatch && session.video.toString() !== videoIdMatch[1]) {
+           let decodedPath = requestPath;
+      try {
+        decodedPath = decodeURIComponent(requestPath);
+      } catch {
+        return next(new AppError("Malformed video path", 400, "BAD_REQUEST"));
+      }
+
+      const videoIdMatch = decodedPath.match(/\/api\/videos\/([0-9a-fA-F]{24})(?:\/|$)/);
+      if (!videoIdMatch || session.video.toString() !== videoIdMatch[1].toLowerCase()) {
         return next(
           new AppError(
             "Playback session does not belong to this video",
@@ -116,15 +121,20 @@ export async function authenticate(req, res, next) {
     return next(new AppError("Invalid or expired token", 401, "UNAUTHORIZED"));
   }
 
+  
+     if (payload.typ === "hls" || !payload.jti) {
+    return next(
+      new AppError("Invalid authentication token scope", 401, "UNAUTHORIZED"),
+    );
+  }
+
   try {
     // 1. Instant Revocation Check (Logout ke baad token instantly dead hoga)
-    if (payload.jti) {
-      const session = await AccessTokenSession.findOne({ jti: payload.jti });
-      if (!session || session.expiresAt <= new Date()) {
-        return next(
-          new AppError("Session revoked or expired", 401, "UNAUTHORIZED"),
-        );
-      }
+    const session = await AccessTokenSession.findOne({ jti: payload.jti });
+    if (!session || session.expiresAt <= new Date()) {
+      return next(
+        new AppError("Session revoked or expired", 401, "UNAUTHORIZED"),
+      );
     }
 
     // 2. Active status check

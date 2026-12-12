@@ -20,6 +20,7 @@ export const createCourseSchema = z.object({
   description: z.string().max(2000).optional(),
   thumbnailUrl: z.string().max(500).optional(),
   order: z.number().int().min(0).optional(),
+  active: z.boolean().optional(),
 })
 
 export const createVideoMetaSchema = z.object({

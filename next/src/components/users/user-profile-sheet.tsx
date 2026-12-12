@@ -1,7 +1,7 @@
 "use client";
 
 import { toast } from "sonner";
-import { formatSafeDate, getInitials } from "@/lib/utils";
+import { formatSafeDate, getInitials, formatDrmStrikes, hasAnyDrmWarning } from "@/lib/utils";
 import {
   MessageSquare,
   Mail,
@@ -283,23 +283,37 @@ export function UserProfileSheet({
               <div className="flex items-center gap-2">
                 {user.playbackLocked ? (
                   <ShieldAlert className="h-4 w-4 text-destructive" />
+                ) : hasAnyDrmWarning(user) ? (
+                  <ShieldAlert className="h-4 w-4 text-amber-500" />
                 ) : (
                   <ShieldCheck className="h-4 w-4 text-emerald-500" />
                 )}
                 <div>
                   <div className="font-medium text-foreground">
-                    {user.playbackLocked ? "Playback Frozen (Incident)" : "Stream Active (Normal)"}
+                    {user.playbackLocked
+                      ? "Playback Frozen (Incident)"
+                      : hasAnyDrmWarning(user)
+                        ? "Warnings Logged (Active)"
+                        : "Stream Active (Normal)"}
                   </div>
-                  <div className="text-[11px] text-muted-foreground">
-                    Strikes accumulated: {user.recordingStrikes || 0}
+                  <div className="text-[11px] text-muted-foreground font-mono">
+                    {formatDrmStrikes(user)}
                   </div>
                 </div>
               </div>
               <Badge
                 variant={user.playbackLocked ? "destructive" : "outline"}
-                className="text-[10px]"
+                className={
+                  !user.playbackLocked && hasAnyDrmWarning(user)
+                    ? "text-[10px] border-amber-500/40 text-amber-600 dark:text-amber-400"
+                    : "text-[10px]"
+                }
               >
-                {user.playbackLocked ? "Locked" : "Clean"}
+                {user.playbackLocked
+                  ? "Locked"
+                  : hasAnyDrmWarning(user)
+                    ? "Warning"
+                    : "Clean"}
               </Badge>
             </div>
           </div>

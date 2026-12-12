@@ -479,12 +479,24 @@ export const swaggerSpec = {
             description: "Playback token generated with stream URLs",
             content: {
               "application/json": {
-                schema: {
+                               schema: {
                   type: "object",
                   properties: {
                     success: { type: "boolean", example: true },
-                    token: { type: "string" },
+                    url: { type: "string", example: "/api/videos/671e.../hls/manifest.m3u8?token=9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d" },
                     hlsUrl: { type: "string" },
+                    sessionToken: { type: "string" },
+                    token: { type: "string" },
+                    expiresAt: { type: "string", format: "date-time" },
+                    totalWatchedSeconds: { type: "number", example: 0 },
+                    maxAllowedSeconds: { type: "number", example: 1200 },
+                    videoDurationSeconds: { type: "number", example: 600 },
+                    multiplier: { type: "number", example: 2 },
+                    remainingSeconds: { type: "number", example: 1200 },
+                    lastPositionSeconds: { type: "number", example: 0 },
+                    currentVideoRemainingSeconds: { type: "number", example: 600 },
+                    completedWatches: { type: "number", example: 0 },
+                    clientIp: { type: "string" },
                   },
                 },
               },
@@ -510,13 +522,14 @@ export const swaggerSpec = {
           required: true,
           content: {
             "application/json": {
-              schema: {
+                            schema: {
                 type: "object",
-                required: ["token", "seconds"],
+                required: ["token", "type"],
                 properties: {
                   token: { type: "string", description: "Playback session token" },
-                  seconds: { type: "number", example: 10 },
-                  type: { type: "string", example: "heartbeat" },
+                  type: { type: "string", enum: ["started", "heartbeat", "ended", "recording_suspected", "screenshot_suspected", "incognito_suspected", "blur_suspected"], example: "heartbeat" },
+                  seconds: { type: "number", example: 30 },
+                  positionSeconds: { type: "number", example: 1200 },
                 },
               },
             },

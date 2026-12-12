@@ -8,11 +8,9 @@ export async function connectDB() {
     serverSelectionTimeoutMS: 10000,
     connectTimeoutMS: 10000,
     socketTimeoutMS: 45000,
-    // production mai jaane se pahle in 2 line ko update krna hai 
-    // maxPoolSize: 
-    // minPoolSize:
-    maxPoolSize: Number(process.env.MONGO_MAX_POOL_SIZE || (process.env.LOAD_TEST_MODE === 'true' ? 100 : 50)),
+    maxPoolSize: Number(process.env.MONGO_MAX_POOL_SIZE || 50),
     minPoolSize: Number(process.env.MONGO_MIN_POOL_SIZE || 10),
+
   })
   console.log(`MongoDB connected: ${mongoose.connection.name}`)
 }

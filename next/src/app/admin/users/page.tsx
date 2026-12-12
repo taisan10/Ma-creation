@@ -6,7 +6,7 @@ import { Eye, AlertTriangle } from "lucide-react";
 import { useUsersIntelligence, type EnrichedUser } from "@/hooks/queries/use-users";
 import { useDebounce } from "@/hooks/use-debounce";
 import { exportUsersToCsv } from "@/lib/export-csv";
-import { formatSafeDate, formatINR, getInitials } from "@/lib/utils";
+import { formatSafeDate, formatINR, getInitials, formatDrmStrikes, hasAnyDrmWarning } from "@/lib/utils";
 import {
   DatePreset,
   CustomDateRange,
@@ -14,6 +14,7 @@ import {
 } from "@/lib/date-filters";
 import { UsersKpiCards } from "@/components/users/users-kpi-cards";
 import { UserProfileSheet } from "@/components/users/user-profile-sheet";
+import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -338,6 +339,17 @@ export default function AdminUsersPage() {
                           >
                             {user.email}
                           </div>
+                          {(user.playbackLocked || hasAnyDrmWarning(user)) && (
+                            <Badge
+                              variant={user.playbackLocked ? "destructive" : "outline"}
+                              className={`mt-1 text-[10px] font-mono h-4 px-1.5 ${
+                                !user.playbackLocked ? "border-amber-500/40 text-amber-600 dark:text-amber-400" : ""
+                              }`}
+                            >
+                              {user.playbackLocked ? "Locked · " : ""}
+                              {formatDrmStrikes(user)}
+                            </Badge>
+                          )}
                         </div>
                       </div>
                     </TableCell>

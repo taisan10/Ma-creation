@@ -20,8 +20,11 @@ import { webhook } from "./controllers/paymentController.js";
 import mongoose from "mongoose";
 import cookieParser from "cookie-parser";
 import pinoHttp from 'pino-http';
-import { logger } from './utils/logger.js';
-
+import { logger, scrubSensitiveQuery } from './utils/logger.js';
+import { requestId } from "./middleware/requestId.js";
+import { redisConnection } from "./config/redis.js";
+import { minioClient, VIDEO_BUCKET } from "./config/minio.js";
+import { isAllowedOrigin } from "./utils/origin.util.js";
 
 assertProductionEnv();
 
@@ -29,11 +32,16 @@ const app = express();
 
 
 app.set("trust proxy", 1);
-app.use(pinoHttp({ logger }));
+app.use(requestId);
+app.use(pinoHttp({ logger, genReqId: (req) => req.id, serializers: {
+    req: (req) => ({ ...req, url: scrubSensitiveQuery(req.url) }),
+  },
+}));
 
 
 
-// peoduction se pahle ek baar read krna hai ye files ko iska update dena mu
+
+
 app.use(
   helmet({
     // 1. CSP ko false rakhein kyunki pure REST API hai aur Swagger UI smoothly chale
@@ -42,16 +50,17 @@ app.use(
     crossOriginResourcePolicy: { policy: "cross-origin" },
   })
 );
-// production se pahle remove krna hai 
+
 app.use(cors({
   origin: (origin, callback) => {
-    if (!origin || origin.startsWith(env.clientUrl) || origin.includes('localhost') || origin.includes('pinggy') || origin.includes('trycloudflare')) {
-      return callback(null, true);
-    }
-    return callback(new Error('Not allowed by CORS'));
+    if (isAllowedOrigin(origin)) return callback(null, true);
+    return callback(new Error("Not allowed by CORS"));
   },
-  credentials: true
+  credentials: true,
+  exposedHeaders: ["X-Request-Id"],
+  maxAge: 86400,
 }));
+
 app.use(globalLimiter);
 
 app.use(cookieParser());
@@ -72,16 +81,32 @@ app.post(
 );
 
 app.use(express.json({ limit: "1mb" }));
-app.get("/api/health", (req, res) => {
-  const connected = mongoose.connection.readyState === 1;
-  res
-    .status(connected ? 200 : 503)
-    .json({
-      success: connected,
-      status: connected ? "Hello Gorilla" : "database_unavailable",
-      service: "ma-creation-api",
-      database: mongoose.connection.readyState,
-    });
+const withTimeout = (promise, ms) => {
+  let timer;
+  return Promise.race([
+    promise.finally(() => clearTimeout(timer)),
+    new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error("timeout")), ms);
+    }),
+  ]);
+};
+
+app.get("/api/health", async (_req, res) => {
+  const mongoOk = mongoose.connection.readyState === 1;
+  const [redisRes, minioRes] = await Promise.allSettled([
+    withTimeout(redisConnection.ping(), 1500),
+    withTimeout(minioClient.bucketExists(VIDEO_BUCKET), 2000),
+  ]);
+  const redisOk = redisRes.status === "fulfilled" && redisRes.value === "PONG";
+  const minioOk = minioRes.status === "fulfilled" && Boolean(minioRes.value);
+  const healthy = mongoOk && redisOk && minioOk;
+
+  res.status(healthy ? 200 : 503).json({
+    success: healthy,
+    status: healthy ? "ok" : "degraded",
+    service: "ma-creation-api",
+    checks: { database: mongoOk, redis: redisOk, minio: minioOk },
+  });
 });
 
 

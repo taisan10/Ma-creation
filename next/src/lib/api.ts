@@ -28,7 +28,21 @@ const safeJSON = async (res: Response) => res.json().catch(() => ({}));
 // 3. Shared Single-Promise Refresh Engine
 let refreshPromise: Promise<string | null> | null = null;
 
-async function tryRefreshToken(): Promise<string | null> {
+function isJwtExpiringSoon(token: string, bufferSeconds = 30): boolean {
+  try {
+    const parts = token.split(".");
+    if (parts.length !== 3) return true;
+    const base64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+    const padded = base64.padEnd(base64.length + ((4 - (base64.length % 4)) % 4), "=");
+    const payload = JSON.parse(atob(padded)) as { exp?: number };
+    if (!payload.exp) return false;
+    return payload.exp * 1000 <= Date.now() + bufferSeconds * 1000;
+  } catch {
+    return true;
+  }
+}
+
+export async function tryRefreshToken(): Promise<string | null> {
   if (refreshPromise) return refreshPromise;
 
   refreshPromise = (async () => {
@@ -64,11 +78,16 @@ async function tryRefreshToken(): Promise<string | null> {
 // 4. Main Universal Fetcher (With Switch-Case Status Handling)
 export async function getValidToken(): Promise<string | null> {
   let token = useAuthStore.getState().token;
-  if (!token && typeof window !== "undefined" && document.cookie.includes("mac_session=1")) {
+  const hasSessionCookie =
+    typeof window !== "undefined" && document.cookie.includes("mac_session=1");
+
+  if ((!token || isJwtExpiringSoon(token)) && hasSessionCookie) {
     token = await tryRefreshToken();
   }
   return token;
 }
+
+
 
 /**
  * For heavy binary streaming (Video uploads & HLS video playback),

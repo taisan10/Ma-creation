@@ -8,17 +8,11 @@ import Course from "../models/LMS/Course.js";
 import { AppError } from "../utils/AppError.js";
 import { uploadVideoHeadersSchema } from "../validators/video.validator.js";
 import { addVideoToTranscodeQueue } from "../queues/video.queue.js";
+import { UPLOAD_TMP_ROOT, purgeVideoArtifacts, removeTempUploadDir } from "../utils/videoCleanup.util.js";
 
 // --- Configuration Constants ---
-const VIDEO_EXTENSIONS = [".mp4", ".webm", ".mov", ".mkv"];
-const VIDEO_MIME_TYPES = [
-  "video/mp4",
-  "video/webm",
-  "video/quicktime",
-  "video/x-matroska",
-  "video/matroska",
-  "video/mkv",
-];
+const VIDEO_EXTENSIONS = [".mp4"];
+const VIDEO_MIME_TYPES = ["video/mp4"];
 const MAX_VIDEO_BYTES = 5 * 1024 * 1024 * 1024; // 5 GB
 const MAX_BOOK_BYTES = 50 * 1024 * 1024; // 50 MB
 const OBJECT_ID_REGEX = /^[0-9a-fA-F]{24}$/;
@@ -74,7 +68,14 @@ async function resolveVideoDoc(req) {
     }
     const video = await Video.findById(req.params.id);
     if (!video) throw new AppError("Video not found", 404, "NOT_FOUND");
+        await purgeVideoArtifacts({ videoId: video._id, courseId: video.course, hlsDirectory: video.hlsDirectory, deleteDbLogs: false });
     video.status = "UPLOADING";
+    video.active = false;
+    video.isHlsReady = false;
+    video.processingProgress = 0;
+    video.errorMessage = null;
+    video.hlsDirectory = undefined;
+    video.hlsManifestKey = undefined;
     return await video.save();
   }
 
@@ -117,7 +118,7 @@ async function resolveVideoDoc(req) {
 export async function uploadRawVideo(req, res, next) {
   const videoDoc = await resolveVideoDoc(req);
   const videoId = videoDoc._id.toString();
-  const uploadDir = path.join("/tmp/uploads", videoId);
+  const uploadDir = path.join(UPLOAD_TMP_ROOT, videoId);
   const rawFilePath = path.join(uploadDir, "raw.mp4");
 
   fs.mkdirSync(uploadDir, { recursive: true });
@@ -135,9 +136,7 @@ export async function uploadRawVideo(req, res, next) {
     completed = true;
     drain(activeStream);
     if (writeStream && !writeStream.destroyed) writeStream.destroy();
-    if (fs.existsSync(uploadDir)) {
-      fs.rmSync(uploadDir, { recursive: true, force: true });
-    }
+    removeTempUploadDir(videoId);
     await Video.findByIdAndUpdate(videoId, {
       status: "FAILED",
       errorMessage: `Upload interrupted: ${reason}`,
@@ -162,7 +161,7 @@ export async function uploadRawVideo(req, res, next) {
           cleanup(`unsupported_file_${ext}`);
           return next(
             new AppError(
-              "Invalid format. Only video files (.mp4, .webm, .mov, .mkv) are allowed.",
+              "Invalid format. Only OBS MP4 (.mp4) video files are allowed.",
               400,
               "UNSUPPORTED_MEDIA_TYPE",
             ),
@@ -171,6 +170,11 @@ export async function uploadRawVideo(req, res, next) {
 
         activeStream = fileStream;
         writeStream = fs.createWriteStream(rawFilePath);
+
+        writeStream.on("error", (err) => {
+  cleanup(`write_error_${err.message}`);
+  if (!res.headersSent) next(new AppError(`Disk write failed: ${err.message}`, 500, "DISK_WRITE_ERROR"));
+});
 
         fileStream.on("limit", () => {
           drain(fileStream);
@@ -230,14 +234,21 @@ export async function uploadRawVideo(req, res, next) {
       );
     }
 
+    try {
     if (writeStream && !writeStream.writableEnded) {
       await new Promise((r) => writeStream.end(r));
     }
     completed = true;
 
-    videoDoc.status = "QUEUED";
-    videoDoc.fileSizeBytes = totalBytes;
-    await videoDoc.save();
+    const queuedDoc = await Video.findOneAndUpdate(
+      { _id: videoId },
+      { status: "QUEUED", fileSizeBytes: totalBytes },
+      { new: true },
+    );
+    if (!queuedDoc) {
+      removeTempUploadDir(videoId);
+      return next(new AppError("Video was deleted during upload", 410, "VIDEO_DELETED"));
+    }
 
     await addVideoToTranscodeQueue({
       videoId,
@@ -252,6 +263,12 @@ export async function uploadRawVideo(req, res, next) {
       status: "QUEUED",
       fileSizeBytes: totalBytes,
     });
+    }
+     catch (err) {
+  removeTempUploadDir(videoId);
+  await Video.findByIdAndUpdate(videoId, { status: "FAILED", errorMessage: err.message }).catch(() => {});
+  if (!res.headersSent) next(err);
+}
   });
 
   req.pipe(busboy);

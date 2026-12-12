@@ -24,6 +24,7 @@ export interface IncidentUser {
   company?: string;
   role: string;
   recordingStrikes?: number;
+  screenshotStrikes?: number;
   playbackLocked?: boolean;
 }
 

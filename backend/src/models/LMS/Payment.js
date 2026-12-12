@@ -26,5 +26,5 @@ const schema = new mongoose.Schema({
 
 // schema.index({ user: 1, plan: 1, status: 1 });
 // schema.index({ user: 1, status: 1 });
-
+export const ENTITLED_PAYMENT_STATUSES = ["paid", "refund_failed"];
 export default mongoose.model('Payment', schema)

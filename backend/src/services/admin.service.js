@@ -148,7 +148,7 @@ export class AdminService {
   static async listSecurityIncidents(status) {
     const filter = status ? { status } : {}
     return await SecurityIncident.find(filter)
-      .populate('user', 'name email phone company role recordingStrikes playbackLocked')
+      .populate('user', 'name email phone company role recordingStrikes screenshotStrikes playbackLocked')
       .populate('video', 'title durationSeconds')
       .populate('course', 'title')
       .sort({ createdAt: -1 })
@@ -167,8 +167,13 @@ export class AdminService {
 
     // Unlock the user's playback so they can resume
     await User.findByIdAndUpdate(incident.user, {
-      $set: { playbackLocked: false, playbackLockedAt: null },
-    })
+  $set: {
+    playbackLocked: false,
+    playbackLockedAt: null,
+    recordingStrikes: 0,
+    screenshotStrikes: 0,
+  },
+})
 
     return incident
   }

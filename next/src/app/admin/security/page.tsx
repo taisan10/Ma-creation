@@ -17,7 +17,7 @@ import {
 import { useSecurityIncidents, type SecurityIncident } from "@/hooks/queries/use-security-incidents";
 import { useIncidentActions } from "@/hooks/mutations/use-incident-actions";
 import { useDebounce } from "@/hooks/use-debounce";
-import { formatSafeDate } from "@/lib/utils";
+import { formatSafeDate, formatDrmStrikes } from "@/lib/utils";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { SecurityKpiCards } from "@/components/security/security-kpi-cards";
 import {
@@ -252,10 +252,10 @@ export default function AdminSecurityPage() {
 
                       <Badge
                         variant="outline"
-                        className="text-[11px] font-normal gap-1.5 border-border bg-transparent text-foreground/80"
+                        className="text-[11px] font-mono font-normal gap-1.5 border-border bg-transparent text-foreground/80"
                       >
                         <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
-                        Strikes: {incident.user?.recordingStrikes ?? 1}
+                        {formatDrmStrikes(incident.user)}
                       </Badge>
 
                       <StatusBadge status={incident.status} />

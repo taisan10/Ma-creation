@@ -10,6 +10,7 @@ import {
   HardDrive,
   AlertCircle,
   Loader2,
+  RotateCcw,
 } from "lucide-react";
 import {
   Sheet,
@@ -107,6 +108,7 @@ export function CourseLessonsSheet({
 
   // Dialog states
   const [uploadOpen, setUploadOpen] = useState(false);
+  const [reuploadVideo, setReuploadVideo] = useState<VideoItem | null>(null);
   const [previewVideo, setPreviewVideo] = useState<VideoItem | null>(null);
 
   if (!course) return null;
@@ -134,13 +136,21 @@ export function CourseLessonsSheet({
           {/* Header */}
           <SheetHeader className="p-5 border-b border-border/60">
             <div className="pr-10 space-y-1">
-              <div className="flex items-center gap-2 mb-1">
+              <div className="flex items-center gap-2 mb-1 flex-wrap">
                 <Badge variant="outline" className="text-[10px] text-muted-foreground">
                   {categoryName}
                 </Badge>
                 <Badge variant="outline" className="text-[10px] text-muted-foreground font-mono">
                   {planName}
                 </Badge>
+                {!course.active && (
+                  <Badge
+                    variant="outline"
+                    className="text-[10px] border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400"
+                  >
+                    Draft · Hidden from Students
+                  </Badge>
+                )}
               </div>
               <SheetTitle className="text-base font-semibold tracking-tight">
                 {course.title}
@@ -230,7 +240,33 @@ export function CourseLessonsSheet({
                   <div className="flex items-center gap-2 self-end sm:self-center shrink-0">
                     <VideoStatusBadge video={v} />
 
-                    {v.status === "READY" && (
+                    {v.status === "READY" && !v.active && (
+                      <Badge
+                        variant="outline"
+                        className="text-[10px] border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400"
+                      >
+                        Unpublished
+                      </Badge>
+                    )}
+
+                    {v.status === "FAILED" && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="h-7 text-xs px-2.5 gap-1 text-foreground"
+                        onClick={() => {
+                          setReuploadVideo(v);
+                          setUploadOpen(true);
+                        }}
+                        title="Re-upload video file"
+                      >
+                        <RotateCcw className="h-3 w-3" />
+                        Re-upload
+                      </Button>
+                    )}
+
+                    {v.status === "READY" && v.isHlsReady !== false && (
                       <Button
                         type="button"
                         variant="outline"
@@ -263,19 +299,24 @@ export function CourseLessonsSheet({
         </SheetContent>
       </Sheet>
 
-      {/* Upload Dialog */}
+      {/* Upload / Re-upload Dialog */}
       <VideoUploadDialog
         courseId={course._id}
         courseTitle={course.title}
         nextOrder={videos.length}
+        reuploadVideo={reuploadVideo}
         open={uploadOpen}
-        onOpenChange={setUploadOpen}
+        onOpenChange={(isOpen) => {
+          setUploadOpen(isOpen);
+          if (!isOpen) setReuploadVideo(null);
+        }}
       />
 
       {/* Video Preview Modal */}
       <VideoPreviewDialog
         video={previewVideo}
         open={Boolean(previewVideo)}
+        isDraft={Boolean(!course.active || (previewVideo && !previewVideo.active))}
         onOpenChange={(open) => !open && setPreviewVideo(null)}
       />
     </>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef } from "react";
+import { useState, useRef, useEffect } from "react";
 import { Upload, X, Film, AlertTriangle } from "lucide-react";
 import {
   Dialog,
@@ -16,12 +16,14 @@ import { Label } from "@/components/ui/label";
 import { useQueryClient } from "@tanstack/react-query";
 import { adminKeys } from "@/lib/query-keys";
 import { getValidToken, getDirectApiUrl } from "@/lib/api";
+import type { VideoItem } from "@/hooks/queries/use-courses";
 import { toast } from "sonner";
 
 interface VideoUploadDialogProps {
   courseId: string;
   courseTitle: string;
   nextOrder: number;
+  reuploadVideo?: VideoItem | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }
@@ -38,6 +40,7 @@ export function VideoUploadDialog({
   courseId,
   courseTitle,
   nextOrder,
+  reuploadVideo = null,
   open,
   onOpenChange,
 }: VideoUploadDialogProps) {
@@ -48,6 +51,15 @@ export function VideoUploadDialog({
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
+
+  useEffect(() => {
+    if (open && reuploadVideo) {
+      setTitle(reuploadVideo.title || "");
+      setDescription(reuploadVideo.description || "");
+      setSelectedFile(null);
+      setUploadError(null);
+    }
+  }, [open, reuploadVideo]);
 
   // Upload progress tracking
   const [isUploading, setIsUploading] = useState(false);
@@ -61,10 +73,8 @@ export function VideoUploadDialog({
     const file = e.target.files?.[0];
     if (!file) return;
 
-    const allowed = [".mp4", ".webm", ".mov", ".mkv"];
-    const ext = file.name.slice(file.name.lastIndexOf(".")).toLowerCase();
-    if (!allowed.includes(ext)) {
-      toast.error("Invalid file format. Please select an MP4, WebM, MOV, or MKV video.");
+    if (!file.name.toLowerCase().endsWith(".mp4")) {
+      toast.error("Invalid file format. Please select an OBS MP4 (.mp4) video.");
       return;
     }
 
@@ -84,6 +94,7 @@ export function VideoUploadDialog({
     setIsUploading(false);
     setProgressPercent(0);
     setUploadError(null);
+    queryClient.invalidateQueries({ queryKey: adminKeys.videos(courseId) });
   };
 
   const handleClose = (newOpen: boolean) => {
@@ -191,17 +202,23 @@ export function VideoUploadDialog({
     xhr.onerror = () => {
       setIsUploading(false);
       xhrRef.current = null;
+      queryClient.invalidateQueries({ queryKey: adminKeys.videos(courseId) });
       setUploadError("Network connection interrupted or server timed out. Please check backend connection.");
     };
 
-    const uploadUrl = getDirectApiUrl("/admin/lms/videos/upload");
+    const uploadPath = reuploadVideo
+      ? `/admin/lms/videos/${encodeURIComponent(reuploadVideo._id)}/upload`
+      : "/admin/lms/videos/upload";
+    const uploadUrl = getDirectApiUrl(uploadPath);
     xhr.open("POST", uploadUrl);
-    xhr.setRequestHeader("x-course-id", courseId);
-    xhr.setRequestHeader("x-video-title", title.trim());
-    if (description.trim()) {
-      xhr.setRequestHeader("x-video-description", description.trim());
+    if (!reuploadVideo) {
+      xhr.setRequestHeader("x-course-id", courseId);
+      xhr.setRequestHeader("x-video-title", title.trim());
+      if (description.trim()) {
+        xhr.setRequestHeader("x-video-description", description.trim());
+      }
+      xhr.setRequestHeader("x-video-order", String(nextOrder));
     }
-    xhr.setRequestHeader("x-video-order", String(nextOrder));
     xhr.setRequestHeader("Authorization", `Bearer ${token}`);
     xhr.withCredentials = true;
 
@@ -212,9 +229,15 @@ export function VideoUploadDialog({
     <Dialog open={open} onOpenChange={handleClose}>
       <DialogContent className="sm:max-w-[500px]">
         <DialogHeader>
-          <DialogTitle className="text-lg font-semibold tracking-tight">Upload Video Lesson</DialogTitle>
+          <DialogTitle className="text-lg font-semibold tracking-tight">
+            {reuploadVideo ? "Re-upload Video Lesson" : "Upload Video Lesson"}
+          </DialogTitle>
           <DialogDescription className="text-xs text-muted-foreground truncate">
-            Adding lesson #{nextOrder + 1} to <span className="font-medium text-foreground">{courseTitle}</span>
+            {reuploadVideo ? (
+              <>Replacing video file for <span className="font-medium text-foreground">{reuploadVideo.title}</span></>
+            ) : (
+              <>Adding lesson #{nextOrder + 1} to <span className="font-medium text-foreground">{courseTitle}</span></>
+            )}
           </DialogDescription>
         </DialogHeader>
 
@@ -265,7 +288,7 @@ export function VideoUploadDialog({
               <input
                 ref={fileInputRef}
                 type="file"
-                accept=".mp4,.mkv,.mov,.webm"
+                accept=".mp4,video/mp4"
                 onChange={handleFileSelect}
                 className="hidden"
               />
@@ -302,7 +325,7 @@ export function VideoUploadDialog({
                   <Upload className="h-6 w-6 text-muted-foreground mx-auto mb-2" />
                   <p className="text-xs font-medium">Click to select raw video from computer</p>
                   <p className="text-[11px] text-muted-foreground mt-1">
-                    Supports high-bitrate MP4, MOV, MKV up to 5 GB
+                    Supports OBS MP4 (.mp4, H.264/AAC) up to 5 GB
                   </p>
                 </div>
               )}
@@ -318,6 +341,7 @@ export function VideoUploadDialog({
                 placeholder="e.g. Chapter 1: Introduction to GeM Portal"
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
+                disabled={Boolean(reuploadVideo)}
                 className="h-9 text-sm"
                 required
               />
@@ -333,6 +357,7 @@ export function VideoUploadDialog({
                 placeholder="Key takeaways or instructions for this lesson..."
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
+                disabled={Boolean(reuploadVideo)}
                 className="h-9 text-sm"
               />
             </div>
@@ -341,7 +366,7 @@ export function VideoUploadDialog({
               <Button
                 type="button"
                 variant="outline"
-                onClick={() => onOpenChange(false)}
+                onClick={() => handleClose(false)}
                 className="h-9 text-xs"
               >
                 Cancel
@@ -351,7 +376,7 @@ export function VideoUploadDialog({
                 disabled={!selectedFile || !title.trim()}
                 className="h-9 text-xs font-medium"
               >
-                Start Upload &amp; Transcoding
+                {reuploadVideo ? "Re-upload & Transcode" : "Start Upload & Transcoding"}
               </Button>
             </DialogFooter>
           </form>

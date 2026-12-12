@@ -7,12 +7,12 @@ import { redisOptions } from "../config/redis.js";
 import { VIDEO_TRANSCODE_QUEUE } from "../queues/video.queue.js";
 import { TranscodeService } from "../services/transcode.service.js";
 import Video from "../models/LMS/Video.js";
+import { removeTempUploadDir, deleteMinioVideoAssets, cleanupOrphanTempUploads } from "../utils/videoCleanup.util.js";
 
 async function processTranscodeJob(job) {
   const { videoId, rawFilePath } = job.data;
   let courseId = job.data.courseId;
   
-  console.log(`\n[Worker] 🎬 Processing video: ${videoId}`);
 
   // 🛡️ Check file existence before processing
   if (!fs.existsSync(rawFilePath)) {
@@ -22,10 +22,7 @@ async function processTranscodeJob(job) {
   // 🛡️ Check if video was deleted from MongoDB while in queue
   const videoExists = await Video.findById(videoId).select("_id course").lean();
   if (!videoExists) {
-    console.log(`[Worker] ⚠️ Video ${videoId} was deleted from database. Skipping and cleaning NVMe.`);
-    try {
-      fs.rmSync(path.dirname(rawFilePath), { recursive: true, force: true });
-    } catch {}
+        removeTempUploadDir(videoId);
     return;
   }
 
@@ -33,42 +30,45 @@ async function processTranscodeJob(job) {
   const hlsOutputDir = path.join(uploadDir, "hls");
   fs.mkdirSync(hlsOutputDir, { recursive: true });
 
+    const abortController = new AbortController();
+  const abortErr = new Error("VIDEO_DELETED_BY_ADMIN");
+  abortErr.name = "VideoDeletedAbortError";
+  const deletePoller = setInterval(async () => {
+    const exists = await Video.exists({ _id: videoId }).catch(() => true);
+    if (!exists) abortController.abort(abortErr);
+  }, 4000);
+
   try{
    // 1. Probe Metadata (Duration, Codecs)
-  console.log(`[Worker] Probing video duration via ffprobe...`);
-  const meta = await TranscodeService.probeMetadata(rawFilePath);
-  console.log(`[Worker] Duration: ${meta.durationSeconds}s | Res: ${meta.width}x${meta.height}`);
+  const meta = await TranscodeService.probeMetadata(rawFilePath, { signal: abortController.signal });
 
    // 2. Mark Processing with accurate duration in MongoDB
-  await Video.findByIdAndUpdate(videoId, {
+    const procDoc = await Video.findByIdAndUpdate(videoId, {
     status: "PROCESSING",
     durationSeconds: meta.durationSeconds,
     processingProgress: 5,
     errorMessage: null,
   });
+  if (!procDoc) throw abortErr;
 
     // 3. Generate AES-128 Key & Info file
-  console.log(`[Worker] Generating unique AES-128 DRM Key...`);
   const { keyInfoPath, keyHex, ivHex } = await TranscodeService.setupDrmKey(videoId, uploadDir);
 
   // 4. Run FFmpeg ABR Transcoding (1080p, 720p, 360p)
   let lastProgress = 5;
-  await TranscodeService.runFfmpegAbr({
+  const ffmpegResult = await TranscodeService.runFfmpegAbr({
     rawFilePath,
     hlsOutputDir,
     keyInfoPath,
     totalDurationSeconds: meta.durationSeconds,
-    onProgress: async (progress) => {
-      if (progress - lastProgress >= 25) {
+    probeMeta: meta,
+    signal: abortController.signal,
+        onProgress: async (progress) => {
+      if (progress - lastProgress >= 20) {
         lastProgress = progress;
         // Check if video was deleted mid-transcode by admin
         const updated = await Video.findByIdAndUpdate(videoId, { processingProgress: progress }).select("_id").lean();
-        if (!updated) {
-          console.log(`[Worker] ⚠️ Video ${videoId} was deleted mid-transcode. Aborting and cleaning NVMe.`);
-          try { fs.rmSync(uploadDir, { recursive: true, force: true }); } catch {}
-          await job.remove().catch(() => {});
-          throw new Error('VIDEO_DELETED_BY_ADMIN');
-        }
+                if (!updated) return abortController.abort(abortErr);
         job.updateProgress(progress).catch(() => {});
         console.log(`[Worker Progress] Video ${videoId}: ${progress}%`);
       }
@@ -85,9 +85,10 @@ async function processTranscodeJob(job) {
       videoId,
       courseId,
       hlsOutputDir,
+      signal: abortController.signal,
     });
     // 6. Mark Video as READY in MongoDB and activate for students
-    await Video.findByIdAndUpdate(videoId, {
+    const readyDoc = await Video.findByIdAndUpdate(videoId, {
       status: "READY",
       encryptionKeyHex: keyHex,
       encryptionIvHex: ivHex,
@@ -97,19 +98,17 @@ async function processTranscodeJob(job) {
       processingProgress: 100,
       errorMessage: null,
       active: true,
+      resolutionsAvailable: ffmpegResult.resolutionsAvailable, 
     });
-    console.log(`[Worker] 🎉 Video ${videoId} is now READY and ACTIVE for students on MinIO!`);
-    return { videoId, status: "READY", hlsManifestKey };
-  } finally {
-    // 🛡️ GUARANTEED CLEANUP: Wipe /tmp/uploads/{videoId} to keep NVMe at 0% residue
-    try {
-      if (fs.existsSync(uploadDir)) {
-        fs.rmSync(uploadDir, { recursive: true, force: true });
-        console.log(`[Worker NVMe Cleanup] Purged temporary directory: ${uploadDir}`);
-      }
-    } catch (cleanupErr) {
-      console.error(`[Worker Cleanup Error] Failed to delete ${uploadDir}:`, cleanupErr.message);
+        if (!readyDoc) {
+      await deleteMinioVideoAssets({ videoId, courseId, hlsDirectory });
+      throw abortErr;
     }
+    return { videoId, status: "READY", hlsManifestKey };
+  } 
+  finally {
+        clearInterval(deletePoller);
+    removeTempUploadDir(videoId);
   }
 }
 
@@ -117,7 +116,10 @@ async function processTranscodeJob(job) {
 
 async function startWorker() {
   // Reusing existing connectDB
-  await connectDB();
+  await connectDB() ;    
+  cleanupOrphanTempUploads().then((n) => n && console.log(`[Cleanup] Removed ${n} orphan temp dirs`)).catch(() => {});
+  const orphanSweepTimer = setInterval(() => cleanupOrphanTempUploads().catch(() => {}), 60 * 60 * 1000);
+  orphanSweepTimer.unref();
 
   
   const worker = new Worker(
@@ -126,6 +128,10 @@ async function startWorker() {
               try {
         return await processTranscodeJob(job);
       } catch (err) {
+        if (err?.name === "VideoDeletedAbortError" || err?.message === "VIDEO_DELETED_BY_ADMIN") {
+                  await deleteMinioVideoAssets({ videoId: job.data.videoId, courseId: job.data.courseId });
+          return { videoId: job.data.videoId, status: "DELETED_ABORTED" };
+        }
         console.error(`[Worker Job Failed] Video ${job.data.videoId}:`, err.message);
         await Video.findByIdAndUpdate(job.data.videoId, {
           status: "FAILED",
@@ -148,6 +154,7 @@ async function startWorker() {
   console.log(`[BullMQ Worker] 🚀 Transcoder listening on '${VIDEO_TRANSCODE_QUEUE}' (Concurrency: 1)`);
 
     const shutdown = async () => {
+    clearInterval(orphanSweepTimer);
     console.log("\n[Worker] Graceful shutdown...");
     try {
       await Promise.race([

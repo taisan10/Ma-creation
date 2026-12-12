@@ -256,6 +256,7 @@ export class AuthService {
 
     if (jti) {
       await AccessTokenSession.deleteOne({ jti, userId });
+      await PlaybackSession.deleteMany({ user: userId });
     }
   }
 

@@ -65,7 +65,12 @@ export function useIncidentActions() {
                     adminNotes: adminNotes || item.adminNotes,
                     resolvedAt: new Date().toISOString(),
                     user: item.user
-                      ? { ...item.user, playbackLocked: false }
+                      ? {
+                          ...item.user,
+                          playbackLocked: false,
+                          recordingStrikes: 0,
+                          screenshotStrikes: 0,
+                        }
                       : undefined,
                   }
                 : item

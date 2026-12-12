@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { toast } from "sonner";
-import { formatSafeDate, getInitials, formatINR } from "@/lib/utils";
+import { formatSafeDate, getInitials, formatINR, formatDrmStrikes } from "@/lib/utils";
 import {
   RotateCcw,
   CheckCircle2,
@@ -191,8 +191,8 @@ export function RefundReviewSheet({
               </div>
               <div className="p-2 rounded-lg border bg-muted/20">
                 <span className="text-muted-foreground block text-[10px]">DRM Security Strikes</span>
-                <span className="font-semibold text-foreground text-xs">
-                  {studentUser?.recordingStrikes ?? 0} Strikes
+                <span className="font-semibold text-foreground text-xs font-mono">
+                  {formatDrmStrikes(studentUser)}
                 </span>
               </div>
             </div>

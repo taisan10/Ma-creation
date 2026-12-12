@@ -6,14 +6,16 @@ export const env = {
   mongoUri: process.env.MONGODB_URI,
   jwtSecret: process.env.JWT_SECRET,
   streamTokenSecret: process.env.STREAM_TOKEN_SECRET || process.env.JWT_SECRET,
+  jwtAccessExpiry: process.env.JWT_ACCESS_EXPIRY || "15m",
+  jwtRefreshExpiry: process.env.JWT_REFRESH_EXPIRY || "12h",
   razorpayKeyId: process.env.RAZORPAY_KEY_ID,
   razorpayKeySecret: process.env.RAZORPAY_KEY_SECRET,
   razorpayWebhookSecret: process.env.RAZORPAY_WEBHOOK_SECRET,
   bookMaxBytes: Number(process.env.BOOK_MAX_BYTES || 50 * 1024 * 1024),
 
   // --- Admin credentials ---
-  adminEmail: process.env.ADMIN_EMAIL || "admin@macreation.in",
-  adminPassword: process.env.ADMIN_PASSWORD || "Admin@12345",
+  adminEmail: process.env.ADMIN_EMAIL,
+  adminPassword: process.env.ADMIN_PASSWORD,
 
   // --- MinIO / video storage ---
   minioEndpoint: process.env.MINIO_ENDPOINT || "127.0.0.1",
@@ -24,7 +26,7 @@ export const env = {
   minioBucket: process.env.MINIO_BUCKET || "ma-course-videos",
   videoWatchMultiplier: Number(process.env.VIDEO_WATCH_MULTIPLIER || 2),
   videoPlaybackUrlTtlSeconds: Number(
-    process.env.VIDEO_PLAYBACK_URL_TTL_SECONDS || 360,
+    process.env.VIDEO_PLAYBACK_URL_TTL_SECONDS || 1800,
   ),
 };
 
@@ -43,18 +45,23 @@ export function assertProductionEnv() {
   }
   if (process.env.NODE_ENV === "production") {
     const prodRequired = {
-      CLIENT_URL: env.clientUrl,
+      CLIENT_URL: process.env.CLIENT_URL,
+      MINIO_ENDPOINT: process.env.MINIO_ENDPOINT,
       RAZORPAY_KEY_ID: env.razorpayKeyId,
       RAZORPAY_KEY_SECRET: env.razorpayKeySecret,
       RAZORPAY_WEBHOOK_SECRET: env.razorpayWebhookSecret,
       MINIO_ACCESS_KEY: env.minioAccessKey,
       MINIO_SECRET_KEY: env.minioSecretKey,
       MINIO_BUCKET: env.minioBucket,
+      STREAM_TOKEN_SECRET: process.env.STREAM_TOKEN_SECRET ,
     };
     for (const [key, value] of Object.entries(prodRequired)) {
       if (!value) {
         throw new Error(`[PRODUCTION ERROR] "${key}" is strictly required in production!`);
       }
+    }
+    if (process.env.STREAM_TOKEN_SECRET === env.jwtSecret) {
+      throw new Error('[PRODUCTION ERROR] "STREAM_TOKEN_SECRET" must differ from "JWT_SECRET"!');
     }
   }
 }

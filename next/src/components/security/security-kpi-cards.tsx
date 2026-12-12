@@ -68,7 +68,7 @@ export function SecurityKpiCards({ incidents, isLoading, error }: SecurityKpiCar
     ).length;
 
     const repeatOffenders = incidents.filter(
-      (i) => (i.user?.recordingStrikes || 0) >= 2
+      (i) => ((i.user?.recordingStrikes || 0) + (i.user?.screenshotStrikes || 0)) >= 2
     ).length;
 
     return [

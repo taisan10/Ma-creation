@@ -4,7 +4,7 @@
  */
 
 import * as Sentry from "@sentry/node";
-
+import { scrubSensitiveQuery } from "../utils/logger.js";
 
 export function notFoundHandler(req, res, next) {
   res.status(404).json({
@@ -69,19 +69,22 @@ export function errorHandler(err, req, res, next) {
     message = 'Malformed JSON syntax in request payload'
   }
 
+    const reqId = req.id ? String(req.id) : undefined;
+
   // 🛡️ Terminal Logging: Crashes log with stack; API errors log clean source and code
+   const safeUrl = scrubSensitiveQuery(req.originalUrl);
   if (status >= 500) {
      Sentry.captureException(err);
-    console.error(`🔥 [500 Server Crash | Source: ${source}] ${req.method} ${req.originalUrl}:`, err)
+    console.error(`🔥 [500 Server Crash |  reqId=${reqId || '-'} |  Source: ${source}] ${req.method} ${safeUrl}:`, err)
   } else {
-    console.warn(`⚠️ [API Error ${status} | Source: ${source} | Code: ${code}] ${req.method} ${req.originalUrl} -> ${message}`)
+    console.warn(`⚠️ [API Error ${status} |  reqId=${reqId || '-'} | Source: ${source} | Code: ${code}] ${req.method} ${safeUrl} -> ${message}`)
   }
-
   const isProd = process.env.NODE_ENV === 'production'
   res.status(status).json({
     success: false,
     code,
     source,
+     ...(reqId ? { requestId: reqId } : {}),
     message: (status === 500 && isProd) ? 'An internal server error occurred' : message,
     ...(isProd ? {} : (status >= 500 && err.stack ? { stack: err.stack } : {}))
   })

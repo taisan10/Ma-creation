@@ -16,6 +16,7 @@ export interface RawUser {
   isActive?: boolean;
   playbackLocked?: boolean;
   recordingStrikes?: number;
+  screenshotStrikes?: number;
   createdAt: string;
   updatedAt: string;
 }

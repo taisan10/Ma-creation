@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
+import { formatDrmStrikes } from "@/lib/utils";
 import type { SecurityIncident } from "@/hooks/queries/use-security-incidents";
 
 export type ResolutionMode = "unlock" | "ban";
@@ -89,8 +90,8 @@ export function ResolveIncidentDialog({
               <User className="h-3.5 w-3.5 text-muted-foreground" />
               {incident.user?.name || "Student"} ({incident.user?.email})
             </span>
-            <Badge variant="outline" className="text-[10px]">
-              Strikes: {incident.user?.recordingStrikes || 1}
+            <Badge variant="outline" className="text-[10px] font-mono">
+              {formatDrmStrikes(incident.user)}
             </Badge>
           </div>
 

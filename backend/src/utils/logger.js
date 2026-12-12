@@ -2,6 +2,10 @@
 
 import pino from 'pino';
 
+export function scrubSensitiveQuery(url = "") {
+  return String(url).replace(/([?&](?:token|st|tk)=)[^&\s]+/gi, "$1[REDACTED]");
+}
+
 function createLogger() {
   const isDev = process.env.NODE_ENV !== 'production';
   const baseConfig = {

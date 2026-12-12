@@ -7,10 +7,11 @@
     "dev": "node --watch src/server.js",
     "start": "node src/server.js",
     "seed": "node src/seed/seed.js",
-    "seed:loadtest": "node src/scripts/seed-load-test-data.js",
     "diagnose:scans": "node src/scripts/diagnose-db-scans.js",
     "db:indexes": "node src/scripts/ensure-indexes.js",
-    "check": "node --check src/server.js"
+    "check": "node --check src/server.js",
+    "worker": "node src/workers/transcode.worker.js",
+    "worker:dev": "node --watch src/workers/transcode.worker.js" 
   },
   "dependencies": {
     "@sentry/node": "11.12.0",
