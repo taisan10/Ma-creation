@@ -28,6 +28,18 @@ export const env = {
   videoPlaybackUrlTtlSeconds: Number(
     process.env.VIDEO_PLAYBACK_URL_TTL_SECONDS || 1800,
   ),
+
+    // --- Email / Brevo / OTP ---
+  emailProvider: (process.env.EMAIL_PROVIDER || "console").toLowerCase(),
+  otpHmacSecret: process.env.OTP_HMAC_SECRET,
+  brevoApiKey: process.env.BREVO_API_KEY,
+  brevoSenderEmail: process.env.BREVO_SENDER_EMAIL,
+  brevoSenderName: process.env.BREVO_SENDER_NAME || "MA Creation",
+  brevoTemplateOtp: Number(process.env.BREVO_TEMPLATE_OTP || 0),
+  brevoTemplateReceipt: Number(process.env.BREVO_TEMPLATE_RECEIPT || 0),
+  brevoWebhookSecret: process.env.BREVO_WEBHOOK_SECRET,
+  adminAlertEmail: process.env.ADMIN_ALERT_EMAIL || process.env.ADMIN_EMAIL,
+  
 };
 
 
@@ -63,5 +75,27 @@ export function assertProductionEnv() {
     if (process.env.STREAM_TOKEN_SECRET === env.jwtSecret) {
       throw new Error('[PRODUCTION ERROR] "STREAM_TOKEN_SECRET" must differ from "JWT_SECRET"!');
     }
+
+        if (env.otpHmacSecret && env.otpHmacSecret === env.jwtSecret) {
+      throw new Error('[PRODUCTION ERROR] "OTP_HMAC_SECRET" must differ from "JWT_SECRET"!');
+    }
+    if (env.emailProvider === "brevo") {
+      const brevoRequired = {
+        OTP_HMAC_SECRET: env.otpHmacSecret,
+        BREVO_API_KEY: env.brevoApiKey,
+        BREVO_SENDER_EMAIL: env.brevoSenderEmail,
+        BREVO_TEMPLATE_OTP: env.brevoTemplateOtp,
+        BREVO_TEMPLATE_RECEIPT: env.brevoTemplateReceipt,
+        BREVO_WEBHOOK_SECRET: env.brevoWebhookSecret,
+      };
+      for (const [key, value] of Object.entries(brevoRequired)) {
+        if (!value) {
+          throw new Error(`[PRODUCTION ERROR] "${key}" is required when EMAIL_PROVIDER=brevo!`);
+        }
+      }
+    } else {
+      console.warn('[CONFIG WARNING] NODE_ENV=production with EMAIL_PROVIDER!=brevo; emails will only log to console.');
+    }
+
   }
 }

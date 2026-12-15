@@ -618,7 +618,11 @@ await User.findOneAndUpdate(
       isActive: true,
       failedLoginAttempts: 0,
       lockedUntil: null,
+      isEmailVerified: true,
+      emailVerifiedAt: new Date(),
+      emailDeliveryBlocked: false,
     },
+        $unset: { unverifiedExpiresAt: 1 },
   },
   { upsert: true, new: true }
 );
