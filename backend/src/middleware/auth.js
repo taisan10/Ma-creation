@@ -5,6 +5,24 @@ import AccessTokenSession from "../models/AUTH/AccessTokenSession.js";
 import User from "../models/AUTH/User.js";
 import PlaybackSession from "../models/LMS/PlaybackSession.js";
 
+function validateUserAccess(user) {
+  if (!user || !user.isActive) {
+    return new AppError("User account inactive or not found", 401, "UNAUTHORIZED");
+  }
+  if (!user.isEmailVerified) {
+    return new AppError("Please verify your email address before continuing.", 403, "EMAIL_NOT_VERIFIED");
+  }
+  if (user.lockedUntil && user.lockedUntil > new Date()) {
+    const waitMinutes = Math.ceil((user.lockedUntil.getTime() - Date.now()) / 60000);
+    return new AppError(
+      `Account is temporarily locked. Please try again in ${waitMinutes} minute(s).`,
+      423,
+      "ACCOUNT_LOCKED",
+    );
+  }
+  return null;
+}
+
 export async function authenticate(req, res, next) {
   // 🛡️ Security Check: Query parameter token sirf video streaming routes par allow karein (URL token leakage defense)
   // Query parameters ko sanitize karke sirf pathname verify karein (Prevents /api/admin/users?ref=/api/videos bypass)
@@ -72,32 +90,11 @@ export async function authenticate(req, res, next) {
         );
       }
 
-      const user = await User.findById(session.user).select(
-        "role isActive lockedUntil email playbackLocked",
+            const user = await User.findById(session.user).select(
+        "role isActive isEmailVerified lockedUntil email playbackLocked",
       );
-      if (!user || !user.isActive) {
-        return next(
-          new AppError(
-            "User account inactive or not found",
-            401,
-            "UNAUTHORIZED",
-          ),
-        );
-      }
-
-      // 🛡️ Account Lockout Defense for Playback Sessions
-      if (user.lockedUntil && user.lockedUntil > new Date()) {
-        const waitMinutes = Math.ceil(
-          (user.lockedUntil.getTime() - Date.now()) / 60000,
-        );
-        return next(
-          new AppError(
-            `Account is temporarily locked. Please try again in ${waitMinutes} minute(s).`,
-            423,
-            "ACCOUNT_LOCKED",
-          ),
-        );
-      }
+      const accessErr = validateUserAccess(user);
+      if (accessErr) return next(accessErr);
 
       req.user = {
         sub: user._id.toString(),
@@ -138,28 +135,13 @@ export async function authenticate(req, res, next) {
     }
 
     // 2. Active status check
-    const user = await User.findById(payload.sub).select(
-      "role isActive lockedUntil playbackLocked",
+        const user = await User.findById(payload.sub).select(
+      "role isActive isEmailVerified lockedUntil playbackLocked",
     );
-    if (!user || !user.isActive) {
-      return next(
-        new AppError("User account inactive or not found", 401, "UNAUTHORIZED"),
-      );
-    }
+    const accessErr = validateUserAccess(user);
+    if (accessErr) return next(accessErr);
 
-    // 🛡️ Account Lockout Defense: Agar account locked hai to request reject karein
-    if (user.lockedUntil && user.lockedUntil > new Date()) {
-      const waitMinutes = Math.ceil(
-        (user.lockedUntil.getTime() - Date.now()) / 60000,
-      );
-      return next(
-        new AppError(
-          `Account is temporarly locked. Please try again in ${waitMinutes} minute(s).`,
-          423,
-          "ACCOUNT_LOCKED",
-        ),
-      );
-    }
+
     req.user = {
       sub: user._id.toString(),
       userId: user._id.toString(),

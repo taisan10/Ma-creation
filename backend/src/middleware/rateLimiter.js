@@ -17,7 +17,9 @@ export const globalLimiter = rateLimit({
       req.path === '/api/health' ||
       req.path === '/api/public/events' ||
       req.path.startsWith('/api-docs') ||
-      req.path === '/api/payments/webhook'
+      req.path === '/api/payments/webhook' ||
+      req.path === '/api/webhooks/brevo' 
+      
     ) {
       return true
     }
@@ -84,4 +86,15 @@ export const hlsSegmentLimiter = createActionLimiter(
     keyGenerator: (req) =>
       req.streamAuth?.sub ? `user:${req.streamAuth.sub}` : ipKeyGenerator(req.ip),
   }
+)
+
+
+export const otpVerifyLimiter = createActionLimiter(
+  30,
+  'Too many verification attempts from this network. Please try again shortly.'
+)
+
+export const otpResendLimiter = createActionLimiter(
+  20,
+  'Too many OTP requests from this network. Please wait before trying again.'
 )

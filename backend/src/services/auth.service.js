@@ -17,6 +17,30 @@ import {
 import { AppError } from "../utils/AppError.js";
 import { env } from "../config/env.js";
 
+import { EMAIL_CONFIG } from "../config/email.js";
+import { EmailService } from "./email/email.service.js";
+import { normalizeEmail, OtpService } from "./email/otp.service.js";
+
+async function dispatchVerificationOtp(user) {
+  const issued = await OtpService.issueOtp({
+    email: user.email,
+    userId: user._id,
+    purpose: "verify_email",
+  });
+  try {
+    await EmailService.sendOtpEmail({
+      userId: user._id,
+      email: user.email,
+      name: user.name,
+      ...issued,
+    });
+  } catch (err) {
+    await OtpService.rollbackIssuedOtp({ email: user.email, purpose: "verify_email" }).catch(() => {});
+    throw err;
+  }
+  return issued.expiresInMinutes;
+}
+
 // Exponential backoff configuration for failed attempts
 const LOCKOUT_TIERS = [
   [15, 4 * 60 * 60 * 1000], // 15+ failures -> 4 hours lock
@@ -37,7 +61,7 @@ export class AuthService {
    * Uniform error message is always returned to prevent user enumeration.
    */
   static async validateCredentials(email, password) {
-    const normalizedEmail = (email || "").toLowerCase().trim();
+    const normalizedEmail = normalizeEmail(email);
     const user = await User.findOne({ email: normalizedEmail }).select(
       "+passwordHash",
     );
@@ -83,11 +107,12 @@ export class AuthService {
     }
 
     // Successful login: reset failed attempts & update lastLoginAt
-    user.failedLoginAttempts = 0;
-    user.lockedUntil = null;
-    user.lastLoginAt = new Date();
-    await user.save();
-
+        if (user.failedLoginAttempts > 0 || user.lockedUntil) {
+      await User.updateOne(
+        { _id: user._id },
+        { $set: { failedLoginAttempts: 0, lockedUntil: null } },
+      );
+    }
     return user;
   }
 
@@ -314,52 +339,107 @@ export class AuthService {
    * Complete Registration Flow:
    * Validates duplicate email, hashes password with Argon2id, issues tokens.
    */
-  static async registerUser(data, context = {}) {
-    const normalizedEmail = (data.email || "").toLowerCase().trim();
+    static async registerUser(data) {
+    const normalizedEmail = normalizeEmail(data.email);
+    const existing = await User.findOne({ email: normalizedEmail })
+      .select("_id isEmailVerified role")
+      .lean();
 
-    if (await User.exists({ email: normalizedEmail })) {
-      throw new AppError(
-        "An account with this email already exists",
-        409,
-        "CONFLICT",
-      );
+    if (existing && (existing.isEmailVerified || existing.role === "admin")) {
+      throw new AppError("An account with this email already exists", 409, "CONFLICT");
     }
 
     const passwordHash = await hashPassword(data.password);
-    const user = await User.create({
-      ...data,
+    const unverifiedExpiresAt = new Date(Date.now() + EMAIL_CONFIG.otp.unverifiedAccountTtlMs);
+    const profileFields = {
+      name: data.name,
       email: normalizedEmail,
+      phone: data.phone,
+      company: data.company,
+      interest: data.interest,
       passwordHash,
-    });
+      isEmailVerified: false,
+      emailVerifiedAt: null,
+      unverifiedExpiresAt,
+    };
 
-    // Single Device Login enforcement:
-    // When a student ('customer') logs in, terminate previous active sessions on other devices
-    if (user.role === "customer") {
-      await this.terminatePreviousSessions(user._id, "REPLACED_SESSION");
+    let user;
+    if (existing) {
+      // Check OTP cooldown/daily cap BEFORE overwriting unverified account details
+      const issued = await OtpService.issueOtp({
+        email: normalizedEmail,
+        userId: existing._id,
+        purpose: "verify_email",
+      });
+      user = await User.findOneAndUpdate(
+        { _id: existing._id, isEmailVerified: false },
+        { $set: profileFields },
+        { new: true },
+      );
+      if (!user) {
+        await OtpService.rollbackIssuedOtp({ email: normalizedEmail, purpose: "verify_email" }).catch(() => {});
+        throw new AppError("An account with this email already exists", 409, "CONFLICT");
+      }
+      try {
+        await EmailService.sendOtpEmail({ userId: user._id, email: user.email, name: user.name, ...issued });
+      } catch (err) {
+        await OtpService.rollbackIssuedOtp({ email: user.email, purpose: "verify_email" }).catch(() => {});
+        throw err;
+      }
+      return { requiresVerification: true, email: user.email, expiresInMinutes: issued.expiresInMinutes };
     }
 
-    return await this.issueTokens(user, context);
+    user = await User.create(profileFields);
+    const expiresInMinutes = await dispatchVerificationOtp(user);
+    return { requiresVerification: true, email: user.email, expiresInMinutes };
   }
 
-  /**
-   * Complete Login Flow:
-   * Validates credentials (with anti-timing & lockout), issues tokens.
-   */
+  static async verifyEmail(email, otp) {
+    const normalizedEmail = normalizeEmail(email);
+    const { userId } = await OtpService.verifyOtp({ email: normalizedEmail, otp, purpose: "verify_email" });
+
+    const user = await User.findOneAndUpdate(
+      { _id: userId, email: normalizedEmail },
+      { $set: { isEmailVerified: true, emailVerifiedAt: new Date() }, $unset: { unverifiedExpiresAt: 1 } },
+      { new: true },
+    ).select("_id email isEmailVerified");
+
+    if (!user) {
+      throw new AppError("Account expired or not found. Please register again.", 404, "NOT_FOUND");
+    }
+    return { verified: true, email: user.email };
+  }
+
+  static async resendVerification(email) {
+    const normalizedEmail = normalizeEmail(email);
+    const user = await User.findOne({ email: normalizedEmail })
+      .select("_id name email isEmailVerified isActive emailDeliveryBlocked")
+      .lean();
+
+    // Anti-enumeration: silent success for unknown, active-verified, or suppressed accounts
+    if (!user || user.isEmailVerified || !user.isActive || user.emailDeliveryBlocked) {
+      return { sent: true };
+    }
+
+    await dispatchVerificationOtp(user);
+    return { sent: true };
+  }
+
   static async loginUser(email, password, context = {}) {
     let user;
     try {
       user = await this.validateCredentials(email, password);
     } catch (err) {
       if (err instanceof AppError) throw err;
-      throw new AppError(
-        err.message || "Invalid email or password",
-        401,
-        "INVALID_CREDENTIALS",
-      );
+      throw new AppError(err.message || "Invalid email or password", 401, "INVALID_CREDENTIALS");
     }
 
-    // Single Device Login enforcement:
-    // When a student ('customer') logs in, terminate previous active sessions on other devices
+    if (!user.isEmailVerified) {
+      throw new AppError("Please verify your email address before logging in.", 403, "EMAIL_NOT_VERIFIED");
+    }
+
+    await User.updateOne({ _id: user._id }, { $set: { lastLoginAt: new Date() } });
+
     if (user.role === "customer") {
       await this.terminatePreviousSessions(user._id, "REPLACED_SESSION");
     }

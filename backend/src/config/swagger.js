@@ -79,6 +79,33 @@ export const swaggerSpec = {
           },
         },
       },
+
+            RegisterPendingResponse: {
+        type: "object",
+        properties: {
+          success: { type: "boolean", example: true },
+          requiresVerification: { type: "boolean", example: true },
+          email: { type: "string", example: "rahul@example.com" },
+          expiresInMinutes: { type: "number", example: 10 },
+          message: { type: "string", example: "Verification code sent to your email." },
+        },
+      },
+      VerifyEmailRequest: {
+        type: "object",
+        required: ["email", "otp"],
+        properties: {
+          email: { type: "string", format: "email", example: "rahul@example.com" },
+          otp: { type: "string", example: "482913" },
+        },
+      },
+      ResendVerificationRequest: {
+        type: "object",
+        required: ["email"],
+        properties: {
+          email: { type: "string", format: "email", example: "rahul@example.com" },
+        },
+      },
+      
       OrderRequest: {
         type: "object",
         required: ["planId", "name", "email", "phone"],
@@ -151,18 +178,10 @@ export const swaggerSpec = {
         },
       },
     },
-    "/auth/register": {
+        "/auth/register": {
       post: {
         tags: ["Authentication"],
-        summary: "Register new student/user",
-        parameters: [
-          {
-            in: "header",
-            name: "x-client-platform",
-            schema: { type: "string", default: "APP" },
-            description: "Pass APP for Mobile/Flutter apps",
-          },
-        ],
+        summary: "Register new student/user (sends 6-digit OTP)",
         requestBody: {
           required: true,
           content: {
@@ -173,13 +192,49 @@ export const swaggerSpec = {
         },
         responses: {
           201: {
-            description: "Registered successfully",
+            description: "Account created; OTP sent to email",
             content: {
               "application/json": {
-                schema: { $ref: "#/components/schemas/AuthResponse" },
+                schema: { $ref: "#/components/schemas/RegisterPendingResponse" },
               },
             },
           },
+        },
+      },
+    },
+    "/auth/verify-email": {
+      post: {
+        tags: ["Authentication"],
+        summary: "Verify email using 6-digit OTP",
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: { $ref: "#/components/schemas/VerifyEmailRequest" },
+            },
+          },
+        },
+        responses: {
+          200: { description: "Email verified successfully" },
+          400: { description: "Invalid, expired, or max-attempts OTP" },
+        },
+      },
+    },
+    "/auth/resend-verification": {
+      post: {
+        tags: ["Authentication"],
+        summary: "Resend verification OTP (60s -> 5m cooldown, max 3/day)",
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: { $ref: "#/components/schemas/ResendVerificationRequest" },
+            },
+          },
+        },
+        responses: {
+          200: { description: "Generic anti-enumeration response" },
+          429: { description: "Cooldown active or 24h limit reached" },
         },
       },
     },
@@ -192,7 +247,7 @@ export const swaggerSpec = {
           {
             in: "header",
             name: "x-client-platform",
-            schema: { type: "string", default: "APP" },
+            schema: { type: "string", default: "APP " },
             description: "Pass APP for Mobile/Flutter apps",
           },
         ],
@@ -215,6 +270,14 @@ export const swaggerSpec = {
           },
           401: {
             description: "Invalid credentials",
+            content: {
+              "application/json": {
+                schema: { $ref: "#/components/schemas/ErrorResponse" },
+              },
+            },
+          },
+                    403: {
+            description: "Email not verified yet (code: EMAIL_NOT_VERIFIED)",
             content: {
               "application/json": {
                 schema: { $ref: "#/components/schemas/ErrorResponse" },

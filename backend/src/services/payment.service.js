@@ -7,6 +7,25 @@ import { RefundService } from "./refund.service.js";
 import { env } from "../config/env.js";
 import { AppError } from "../utils/AppError.js";
 import RefundTicket from "../models/LMS/RefundTicket.js";
+import { EmailService } from "./email/email.service.js";
+import { logger } from "../utils/logger.js";
+
+function enqueuePaidReceipt(payment) {
+  if (!payment?._id || !payment?.email) return;
+  EmailService.sendPaymentReceipt({
+    paymentId: payment._id,
+    userId: payment.user,
+    email: payment.email,
+    name: payment.name,
+    planName: payment.plan?.name,
+    amount: payment.amount,
+    orderId: payment.razorpayOrderId,
+    razorpayPaymentId: payment.razorpayPaymentId,
+    paidAt: payment.verifiedAt,
+  }).catch((err) => {
+    logger.warn({ paymentId: String(payment._id), err: err.message }, "[Payment] Receipt email enqueue failed");
+  });
+}
 
 
 function getRazorpayClient() {
@@ -142,11 +161,13 @@ export class PaymentService {
       );
     }
 
-    let payment = await Payment.findOneAndUpdate(
+       let payment = await Payment.findOneAndUpdate(
       { razorpayOrderId, user: userId, status: "created" },
       { razorpayPaymentId, status: "paid", verifiedAt: new Date() },
       { new: true },
     ).populate("plan", "name price billing duration features");
+
+    const didTransitionToPaid = Boolean(payment);
 
     // 🛡️ Race Condition Fallback: Agar concurrent webhook ne ise pehle hi 'paid' mark kar diya ho
     if (!payment) {
@@ -163,6 +184,7 @@ export class PaymentService {
         "NOT_FOUND",
       );
 
+    if (didTransitionToPaid) enqueuePaidReceipt(payment);
     return payment;
   }
 
@@ -238,15 +260,14 @@ export class PaymentService {
       throw new AppError("Invalid webhook signature", 400, "BAD_REQUEST");
     }
 
-    if (event === "payment.captured" && entity?.order_id) {
-      await Payment.findOneAndUpdate(
+       if (event === "payment.captured" && entity?.order_id) {
+      const capturedPayment = await Payment.findOneAndUpdate(
         { razorpayOrderId: entity.order_id, status: "created" },
-        {
-          razorpayPaymentId: entity.id,
-          status: "paid",
-          verifiedAt: new Date(),
-        },
-      );
+        { razorpayPaymentId: entity.id, status: "paid", verifiedAt: new Date() },
+        { new: true },
+      ).populate("plan", "name");
+
+      if (capturedPayment) enqueuePaidReceipt(capturedPayment);
     }
 
     if (event === "payment.failed" && entity?.order_id) {

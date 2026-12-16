@@ -51,6 +51,7 @@ const schema = new mongoose.Schema(
     emailBounceReason: { type: String, default: null },
   },
   { timestamps: true },
+);
   schema.index(
   { unverifiedExpiresAt: 1 },
   {
@@ -60,6 +61,5 @@ const schema = new mongoose.Schema(
   }
 )
 
-);
 
 export default mongoose.model("User", schema);

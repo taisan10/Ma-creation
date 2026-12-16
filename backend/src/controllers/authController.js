@@ -32,15 +32,41 @@ function getContext(req) {
   }
 }
 
-export async function register(req, res) {
-  const context = getContext(req)
-  const { accessToken, refreshToken, user } = await AuthService.registerUser(req.body, context)
+// export async function register(req, res) {
+//   const context = getContext(req)
+//   const { accessToken, refreshToken, user } = await AuthService.registerUser(req.body, context)
 
-  if (context.platform === 'WEB') {
-    setRefreshCookie(res, refreshToken)
-    return res.status(201).json({ success: true, token: accessToken, accessToken, user })
-  }
-  return res.status(201).json({ success: true, token: accessToken, accessToken, refreshToken, user })
+//   if (context.platform === 'WEB') {
+//     setRefreshCookie(res, refreshToken)
+//     return res.status(201).json({ success: true, token: accessToken, accessToken, user })
+//   }
+//   return res.status(201).json({ success: true, token: accessToken, accessToken, refreshToken, user })
+// }
+
+export async function register(req, res) {
+  const result = await AuthService.registerUser(req.body)
+  return res.status(201).json({
+    success: true,
+    ...result,
+    message: 'Verification code sent to your email.',
+  })
+}
+
+export async function verifyEmail(req, res) {
+  const result = await AuthService.verifyEmail(req.body.email, req.body.otp)
+  return res.json({
+    success: true,
+    ...result,
+    message: 'Email verified successfully. You can now log in.',
+  })
+}
+
+export async function resendVerification(req, res) {
+  await AuthService.resendVerification(req.body.email)
+  return res.json({
+    success: true,
+    message: 'If an unverified account exists for this email, a verification code has been sent.',
+  })
 }
 
 export async function login(req, res) {

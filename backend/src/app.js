@@ -14,6 +14,7 @@ import adminLmsRoutes from "./routes/adminLms.js";
 import courseRoutes from "./routes/courses.js";
 import videoRoutes from "./routes/videos.js";
 import swaggerRouter from "./routes/swagger.js";
+import webhookRoutes from "./routes/webhooks.js";
 import { errorHandler, notFoundHandler } from "./middleware/error.js";
 import { globalLimiter } from "./middleware/rateLimiter.js";
 import { webhook } from "./controllers/paymentController.js";
@@ -121,6 +122,7 @@ app.use("/api/admin/books", adminBooksRouter);
 app.use("/api/admin/lms", adminLmsRoutes);
 app.use("/api/courses", courseRoutes);
 app.use("/api/videos", videoRoutes);
+app.use("/api/webhooks", webhookRoutes);
 
 // localhost pr show hoga 
 if (process.env.NODE_ENV !== "production") {
