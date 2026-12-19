@@ -1,0 +1,6 @@
+$ Get-Content "backend/src/middleware/rateLimiter.js" | Select-Object -Index (53..56)
+export const authLimiter = createActionLimiter(
+  150,
+  "Too many authentication attempts. Please try again after 15 minutes.",
+);
+exit=0

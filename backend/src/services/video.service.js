@@ -14,7 +14,13 @@ import { isAllowedOrigin } from "../utils/origin.util.js";
 const MIN_PLAYBACK_TTL_SECONDS = 1800; // Minimum 30 minutes
 const MAX_PLAYBACK_TTL_SECONDS = 21600; // Hard cap 6 hours
  
-
+export function getPlaybackTtlSeconds(durationSeconds = 0) {
+  const configuredFloor = Number(env.videoPlaybackUrlTtlSeconds) || 0;
+  const minTtl = Math.max(MIN_PLAYBACK_TTL_SECONDS, configuredFloor);
+  const duration = Math.max(0, Number(durationSeconds) || 0);
+  const dynamicTtl = Math.ceil(duration * 1.5);
+  return Math.min(MAX_PLAYBACK_TTL_SECONDS, Math.max(minTtl, dynamicTtl));
+}
 
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -492,6 +498,16 @@ export class VideoService {
 
     const token = typeof queryToken === "string" ? queryToken : null;
     const tk = token && UUID_REGEX.test(token) ? token : null;
+
+        return rewriteHlsPlaylist(rawContent, {
+      videoId: String(video._id),
+      st,
+      tk,
+      isMaster: true,
+    });
+  }
+
+  static async getHlsSegmentResource({ segment, videoId, dir, st, queryTk }) {
 
  
     if (!/^[a-zA-Z0-9_-]+\.(m3u8|ts)$/.test(segment)) {

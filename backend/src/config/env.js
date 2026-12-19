@@ -37,6 +37,7 @@ export const env = {
   brevoSenderName: process.env.BREVO_SENDER_NAME || "MA Creation",
   brevoTemplateOtp: Number(process.env.BREVO_TEMPLATE_OTP || 0),
   brevoTemplateReceipt: Number(process.env.BREVO_TEMPLATE_RECEIPT || 0),
+  brevoTemplateResetPassword: Number(process.env.BREVO_TEMPLATE_RESET_PASSWORD || 0),
   brevoWebhookSecret: process.env.BREVO_WEBHOOK_SECRET,
   adminAlertEmail: process.env.ADMIN_ALERT_EMAIL || process.env.ADMIN_EMAIL,
   
@@ -54,6 +55,9 @@ export function assertProductionEnv() {
     if (!value) {
       throw new Error(`[CONFIG ERROR] Core variable "${key}" is missing in .env!`);
     }
+  }
+    if (!["brevo", "console"].includes(env.emailProvider)) {
+    throw new Error(`[CONFIG ERROR] Invalid EMAIL_PROVIDER "${env.emailProvider}". Use "brevo" or "console".`);
   }
   if (process.env.NODE_ENV === "production") {
     const prodRequired = {
@@ -76,8 +80,8 @@ export function assertProductionEnv() {
       throw new Error('[PRODUCTION ERROR] "STREAM_TOKEN_SECRET" must differ from "JWT_SECRET"!');
     }
 
-        if (env.otpHmacSecret && env.otpHmacSecret === env.jwtSecret) {
-      throw new Error('[PRODUCTION ERROR] "OTP_HMAC_SECRET" must differ from "JWT_SECRET"!');
+        if (!env.otpHmacSecret || env.otpHmacSecret === env.jwtSecret) {
+      throw new Error('[PRODUCTION ERROR] Distinct "OTP_HMAC_SECRET" is required in production!');
     }
     if (env.emailProvider === "brevo") {
       const brevoRequired = {
@@ -86,6 +90,7 @@ export function assertProductionEnv() {
         BREVO_SENDER_EMAIL: env.brevoSenderEmail,
         BREVO_TEMPLATE_OTP: env.brevoTemplateOtp,
         BREVO_TEMPLATE_RECEIPT: env.brevoTemplateReceipt,
+        BREVO_TEMPLATE_RESET_PASSWORD: env.brevoTemplateResetPassword,
         BREVO_WEBHOOK_SECRET: env.brevoWebhookSecret,
       };
       for (const [key, value] of Object.entries(brevoRequired)) {

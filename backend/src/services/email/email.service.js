@@ -6,15 +6,27 @@ function dispatch(name, priority, jobId, { userId = null, toEmail, toName, ...re
   return enqueueEmailJob({ name, priority, jobId, data: { userId: userId ? String(userId) : null, toEmail, toName, ...rest } });
 }
 
+const OTP_TEMPLATES = {
+  verify_email: {
+    templateId: EMAIL_CONFIG.templates.otp,
+    subject: "MA Creation Verification Code",
+  },
+  reset_password: {
+    templateId: EMAIL_CONFIG.templates.resetPassword,
+    subject: "MA Creation Password Reset Code",
+  },
+};
+
 export class EmailService {
   static sendOtpEmail({ userId, email, name, otp, expiresInMinutes, emailHash, attemptNumber, purpose = "verify_email" }) {
+    const tpl = OTP_TEMPLATES[purpose] || OTP_TEMPLATES.verify_email;
     return dispatch(EMAIL_JOB_TYPES.OTP, EMAIL_CONFIG.priority.HIGH, `otp-${purpose}-${emailHash}-${attemptNumber}`, {
       userId,
       toEmail: email,
       toName: name,
-      templateId: EMAIL_CONFIG.templates.otp,
+      templateId: tpl.templateId,
       params: { name: name || "Learner", otp, expiryMinutes: expiresInMinutes },
-      subject: `Your MA Creation verification code: ${otp}`,
+      subject: tpl.subject,
       tags: ["auth", purpose],
     });
   }

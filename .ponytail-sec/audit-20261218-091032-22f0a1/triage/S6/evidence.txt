@@ -1,0 +1,8 @@
+$ Get-Content "backend/src/app.js" | Select-Object -Index 34; Get-Content "backend/src/middleware/rateLimiter.js" | Select-Object -Index (9..27)
+app.set("trust proxy", 1);
+export const globalLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 1200,
+  ...
+});
+exit=0

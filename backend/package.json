@@ -30,7 +30,7 @@
     "ioredis": "6.0.0",
     "jsonwebtoken": "9.0.3",
     "minio": "8.0.7",
-    "mongoose": "8.18.0",
+    "mongoose": "8.24.7",
     "pino": "10.4.0",
     "pino-http": "11.0.0",
     "razorpay": "2.9.6",

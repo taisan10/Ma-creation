@@ -1,0 +1,28 @@
+{
+  "schema_version": 3,
+  "timestamp": "2026-12-18T09:10:32Z",
+  "commit": "a8fbe977eaebc24f19b7b7a681de8fbee43a8c2a",
+  "branch": "main",
+  "scope": "scoped-22-files",
+  "passes": [
+    "code",
+    "dependencies",
+    "security"
+  ],
+  "finding_count": {
+    "code": 3,
+    "dependency": 3,
+    "security": 8,
+    "total": 14
+  },
+  "max_cvss_score": 6.9,
+  "findings_sha256": "d842d60f361c47cf49fac7fee97ecb04d6ce5fb33a88bcaa4b7b987f6a2945d2",
+  "usage": {
+    "model": "unknown",
+    "input_tokens": null,
+    "output_tokens": null,
+    "total_tokens": null,
+    "estimated_cost_usd": null,
+    "source": "unavailable"
+  }
+}

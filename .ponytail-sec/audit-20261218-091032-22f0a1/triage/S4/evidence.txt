@@ -1,0 +1,12 @@
+$ Get-Content "backend/src/config/email.js" | Select-Object -Index 27; Get-Content "backend/src/services/email/brevo.provider.js" | Select-Object -Index (25..37); Get-Content "backend/src/config/env.js" | Select-Object -Index (81..101)
+    hmacSecret: env.otpHmacSecret || env.jwtSecret, // Prod check enforces separate secret
+  if (EMAIL_CONFIG.provider !== "brevo") {
+    logger.info(
+      { provider: "console", to: toEmail, templateId: templateId || null, subject: subject || null, params },
+      "[Email Console] Simulated dispatch",
+    );
+    return { provider: "console", messageId: `dev-${Date.now()}` };
+  }
+    if (env.otpHmacSecret && env.otpHmacSecret === env.jwtSecret) { ... }
+    if (env.emailProvider === "brevo") { ... } else { console.warn(...); }
+exit=0

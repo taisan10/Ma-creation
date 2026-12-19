@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "scan": "audit-20261218-091032-22f0a1",
+  "triaged_count": 8,
+  "reports": [
+    { "id": "S1", "class": "vulnerability", "severity": "Medium", "cvss_score": 6.9, "vex_status": "affected", "file": "triage/S1.triage.md" },
+    { "id": "S2", "class": "vulnerability", "severity": "Medium", "cvss_score": 6.0, "vex_status": "affected", "file": "triage/S2.triage.md" },
+    { "id": "S3", "class": "hardening", "efficacy": "High", "cwe": "CWE-307", "vex_status": "affected", "file": "triage/S3.triage.md" },
+    { "id": "S4", "class": "hardening", "efficacy": "High", "cwe": "CWE-1188", "vex_status": "affected", "file": "triage/S4.triage.md" },
+    { "id": "S5", "class": "hardening", "efficacy": "Medium", "cwe": "CWE-352", "vex_status": "affected", "file": "triage/S5.triage.md" },
+    { "id": "S6", "class": "hardening", "efficacy": "Medium", "cwe": "CWE-770", "vex_status": "affected", "file": "triage/S6.triage.md" },
+    { "id": "S7", "class": "hardening", "efficacy": "Low", "cwe": "CWE-204", "vex_status": "affected", "file": "triage/S7.triage.md" },
+    { "id": "S8", "class": "hardening", "efficacy": "Low", "cwe": "CWE-693", "vex_status": "affected", "file": "triage/S8.triage.md" }
+  ]
+}

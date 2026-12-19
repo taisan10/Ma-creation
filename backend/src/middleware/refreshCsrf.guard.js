@@ -11,7 +11,7 @@ export function refreshCsrfGuard(req, res, next) {
   const platform = (req.headers['x-client-platform'] || 'WEB').toUpperCase()
 
   // Native mobile apps don't use cookies and send refresh tokens in request body
-  if (platform === 'MOBILE_IOS' || platform === 'MOBILE_ANDROID') {
+  if (platform === 'APP' || platform === 'MOBILE_IOS' || platform === 'MOBILE_ANDROID') {
     return next()
   }
 

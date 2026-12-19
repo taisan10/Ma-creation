@@ -11,6 +11,7 @@ export const EMAIL_CONFIG = {
   templates: {
     otp: env.brevoTemplateOtp,
     receipt: env.brevoTemplateReceipt,
+    resetPassword: env.brevoTemplateResetPassword || env.brevoTemplateOtp,
   },
   adminAlertEmail: env.adminAlertEmail,
   quota: {

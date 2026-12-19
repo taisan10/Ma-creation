@@ -20,7 +20,7 @@ const refreshTokenSchema = new mongoose.Schema(
     },
     platform: {
       type: String,
-      enum: ['WEB', 'MOBILE_IOS', 'MOBILE_ANDROID'],
+      enum: ['WEB', 'APP', 'MOBILE_IOS', 'MOBILE_ANDROID'],
       default: 'WEB',
     },
     deviceLabel: {

@@ -1,0 +1,14 @@
+$ Get-Content "backend/src/services/auth.service.js" | Select-Object -Index (412..425)
+  static async resendVerification(email) {
+    const normalizedEmail = normalizeEmail(email);
+    const user = await User.findOne({ email: normalizedEmail })
+      .select("_id name email isEmailVerified isActive emailDeliveryBlocked")
+      .lean();
+    // Anti-enumeration: silent success for unknown, active-verified, or suppressed accounts
+    if (!user || user.isEmailVerified || !user.isActive || user.emailDeliveryBlocked) {
+      return { sent: true };
+    }
+    await dispatchVerificationOtp(user);
+    return { sent: true };
+  }
+exit=0

@@ -46,7 +46,8 @@ app.use(pinoHttp({ logger, genReqId: (req) => req.id, serializers: {
 app.use(
   helmet({
     // 1. CSP ko false rakhein kyunki pure REST API hai aur Swagger UI smoothly chale
-    contentSecurityPolicy: false,
+    // contentSecurityPolicy: false,
+    contentSecurityPolicy: process.env.NODE_ENV === "production" ? undefined : false,
     // 2. Cross-Origin allow karein taaki frontend video aur PDF bina block hue stream kar sake
     crossOriginResourcePolicy: { policy: "cross-origin" },
   })

@@ -21,21 +21,22 @@ import { EMAIL_CONFIG } from "../config/email.js";
 import { EmailService } from "./email/email.service.js";
 import { normalizeEmail, OtpService } from "./email/otp.service.js";
 
-async function dispatchVerificationOtp(user) {
-  const issued = await OtpService.issueOtp({
+async function dispatchVerificationOtp(user, preIssued = null, purpose = "verify_email") {
+  const issued = preIssued || await OtpService.issueOtp({
     email: user.email,
     userId: user._id,
-    purpose: "verify_email",
+    purpose,
   });
   try {
     await EmailService.sendOtpEmail({
       userId: user._id,
       email: user.email,
       name: user.name,
+      purpose,
       ...issued,
     });
   } catch (err) {
-    await OtpService.rollbackIssuedOtp({ email: user.email, purpose: "verify_email" }).catch(() => {});
+    await OtpService.rollbackIssuedOtp({ email: user.email, purpose }).catch(() => {});
     throw err;
   }
   return issued.expiresInMinutes;
@@ -223,10 +224,12 @@ export class AuthService {
           },
         },
       );
+
       await AccessTokenSession.deleteMany({
         userId: existingToken.userId,
         sessionId: existingToken.sessionId,
       });
+      await PlaybackSession.deleteMany({ user: existingToken.userId });
       throw new Error(
         "Token reuse detected. All sessions terminated for security.",
       );
@@ -237,9 +240,14 @@ export class AuthService {
     }
 
     const user = await User.findById(existingToken.userId);
-    if (!user || !user.isActive) {
-      throw new Error("User account is inactive or not found");
-    }
+    if (
+  !user ||
+  !user.isActive ||
+  !user.isEmailVerified ||
+  (user.lockedUntil && user.lockedUntil > new Date())
+) {
+  throw new Error("User account is inactive, locked, or unverified");
+}
 
     // Invalidate old refresh token (One-Time Use)
     existingToken.isRevoked = true;
@@ -380,13 +388,8 @@ export class AuthService {
         await OtpService.rollbackIssuedOtp({ email: normalizedEmail, purpose: "verify_email" }).catch(() => {});
         throw new AppError("An account with this email already exists", 409, "CONFLICT");
       }
-      try {
-        await EmailService.sendOtpEmail({ userId: user._id, email: user.email, name: user.name, ...issued });
-      } catch (err) {
-        await OtpService.rollbackIssuedOtp({ email: user.email, purpose: "verify_email" }).catch(() => {});
-        throw err;
-      }
-      return { requiresVerification: true, email: user.email, expiresInMinutes: issued.expiresInMinutes };
+     const expiresInMinutes = await dispatchVerificationOtp(user, issued);
+return { requiresVerification: true, email: user.email, expiresInMinutes };
     }
 
     user = await User.create(profileFields);
@@ -424,6 +427,43 @@ export class AuthService {
     await dispatchVerificationOtp(user);
     return { sent: true };
   }
+
+  static async forgotPassword(email) {
+  const normalizedEmail = normalizeEmail(email);
+  const user = await User.findOne({ email: normalizedEmail })
+    .select("_id name email isEmailVerified isActive emailDeliveryBlocked")
+    .lean();
+
+  // Anti-enumeration: silent success for unknown, unverified, inactive, or bounced accounts
+  if (!user || !user.isEmailVerified || !user.isActive || user.emailDeliveryBlocked) {
+    return { sent: true };
+  }
+
+  await dispatchVerificationOtp(user, null, "reset_password");
+  return { sent: true };
+}
+
+static async resetPassword(email, otp, newPassword) {
+  const normalizedEmail = normalizeEmail(email);
+  const { userId } = await OtpService.verifyOtp({
+    email: normalizedEmail,
+    otp,
+    purpose: "reset_password",
+  });
+
+  const user = await User.findOne({ _id: userId, email: normalizedEmail }).select("+passwordHash");
+  if (!user || !user.isActive || !user.isEmailVerified) {
+    throw new AppError("Account is inactive or unavailable.", 400, "BAD_REQUEST");
+  }
+
+  user.passwordHash = await hashPassword(newPassword);
+  user.failedLoginAttempts = 0;
+  user.lockedUntil = null;
+  await user.save();
+
+  await this.logoutAll(user._id);
+  return { reset: true, email: user.email };
+}
 
   static async loginUser(email, password, context = {}) {
     let user;

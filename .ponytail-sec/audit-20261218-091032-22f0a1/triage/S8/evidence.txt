@@ -1,0 +1,12 @@
+$ Get-Content "backend/src/app.js" | Select-Object -Index (45..52,127..129); Get-Content "backend/src/config/env.js" | Select-Object -Index 7
+app.use(
+  helmet({
+    contentSecurityPolicy: false,
+    crossOriginResourcePolicy: { policy: "cross-origin" },
+  })
+);
+if (process.env.NODE_ENV !== "production") {
+  app.use("/api-docs", swaggerRouter);
+}
+  streamTokenSecret: process.env.STREAM_TOKEN_SECRET || process.env.JWT_SECRET,
+exit=0

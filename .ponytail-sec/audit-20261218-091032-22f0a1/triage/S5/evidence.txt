@@ -1,0 +1,14 @@
+$ Get-Content "backend/src/controllers/authController.js" | Select-Object -Index (97..103,141..146)
+export async function refresh(req, res) {
+  const platform = (req.headers["x-client-platform"] || "WEB").toUpperCase();
+  const rawRefreshToken =
+    platform === "WEB"
+      ? req.cookies?.refreshToken
+      : req.body?.refreshToken || req.cookies?.refreshToken;
+export async function logout(req, res) {
+  const platform = (req.headers["x-client-platform"] || "WEB").toUpperCase();
+  const rawRefreshToken =
+    platform === "WEB"
+      ? req.cookies?.refreshToken
+      : req.body?.refreshToken || req.cookies?.refreshToken;
+exit=0

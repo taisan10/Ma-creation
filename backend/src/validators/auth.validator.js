@@ -28,3 +28,13 @@ export const verifyEmailSchema = z.object({
 export const resendVerificationSchema = z.object({
   email: z.string().trim().email(),
 })
+
+export const forgotPasswordSchema = z.object({
+  email: z.string().trim().email(),
+})
+
+export const resetPasswordSchema = z.object({
+  email: z.string().trim().email(),
+  otp: z.string().trim().regex(/^\d{6}$/, 'OTP must be a 6-digit code'),
+  newPassword: z.string().min(8).max(128),
+})

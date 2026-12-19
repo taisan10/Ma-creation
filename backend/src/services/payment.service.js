@@ -210,7 +210,7 @@ export class PaymentService {
     // 1. Paid aur Refunded dono orders fetch karein
     const payments = await Payment.find({
       user: user._id,
-      status: { $in: ["paid", "refunded"] },
+      status: { $in: ["paid", "refunded", "refund_failed","failed" ] },
     })
       .populate("plan", "name price billing duration features category")
       .sort({ createdAt: -1 })
@@ -253,13 +253,14 @@ export class PaymentService {
       .createHmac("sha256", env.razorpayWebhookSecret)
       .update(rawBody)
       .digest("hex");
-    if (
-      expected.length !== signature.length ||
-      !crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(signature))
-    ) {
-      throw new AppError("Invalid webhook signature", 400, "BAD_REQUEST");
-    }
-
+    const sigBuf = Buffer.from(String(signature), "utf8");
+const expBuf = Buffer.from(expected, "utf8");
+if (
+  expBuf.length !== sigBuf.length ||
+  !crypto.timingSafeEqual(expBuf, sigBuf)
+) {
+  throw new AppError("Invalid webhook signature", 400, "BAD_REQUEST");
+}
        if (event === "payment.captured" && entity?.order_id) {
       const capturedPayment = await Payment.findOneAndUpdate(
         { razorpayOrderId: entity.order_id, status: "created" },

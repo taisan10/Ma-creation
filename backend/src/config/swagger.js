@@ -7,7 +7,7 @@ export const swaggerSpec = {
     
 ### 📱 Mobile / Flutter Developer Notes:
 * **Base URL:** Use \`https://<tunnel-domain>/api\` for calling endpoints.
-* **Mobile Platform Header:** Send \`x-client-platform: APP\` in headers for \`/auth/login\` and \`/auth/register\` so the backend returns \`refreshToken\` directly in the JSON response (instead of an HttpOnly cookie).
+* **Mobile Platform Header:** Send \`x-client-platform: MOBILE_ANDROID\` (or \`MOBILE_IOS\`) in headers for \`/auth/login\` and \`/auth/refresh\` so the backend returns \`refreshToken\` directly in the JSON response (instead of an HttpOnly cookie).
 * **Authorization:** For protected endpoints, pass the JWT access token in the header as:
   \`Authorization: Bearer <accessToken>\``,
   },
@@ -29,8 +29,7 @@ export const swaggerSpec = {
         type: "apiKey",
         in: "header",
         name: "x-client-platform",
-        description: "Send 'APP' or 'MOBILE' to receive refreshToken in JSON body",
-      },
+        description: "Send 'MOBILE_ANDROID' or 'MOBILE_IOS' (default: 'WEB') to receive refreshToken in JSON body",      },
     },
     schemas: {
       ErrorResponse: {
@@ -66,8 +65,7 @@ export const swaggerSpec = {
           success: { type: "boolean", example: true },
           token: { type: "string", description: "JWT Access Token" },
           accessToken: { type: "string", description: "Same as token" },
-          refreshToken: { type: "string", description: "Provided when x-client-platform is APP" },
-          user: {
+          refreshToken: { type: "string", description: "Provided when x-client-platform is MOBILE_ANDROID or MOBILE_IOS" },          user: {
             type: "object",
             properties: {
               id: { type: "string" },
@@ -98,6 +96,20 @@ export const swaggerSpec = {
           otp: { type: "string", example: "482913" },
         },
       },
+      ForgotPasswordRequest: {
+  type: "object",
+  required: ["email"],
+  properties: { email: { type: "string", format: "email", example: "rahul@example.com" } },
+},
+ResetPasswordRequest: {
+  type: "object",
+  required: ["email", "otp", "newPassword"],
+  properties: {
+    email: { type: "string", format: "email", example: "rahul@example.com" },
+    otp: { type: "string", example: "482913" },
+    newPassword: { type: "string", minLength: 8, example: "NewPass@123" },
+  },
+},
       ResendVerificationRequest: {
         type: "object",
         required: ["email"],
@@ -238,17 +250,45 @@ export const swaggerSpec = {
         },
       },
     },
+    "/auth/forgot-password": {
+  post: {
+    tags: ["Authentication"],
+    summary: "Request 6-digit password reset OTP (60s -> 5m cooldown, max 3/day)",
+    requestBody: {
+      required: true,
+      content: { "application/json": { schema: { $ref: "#/components/schemas/ForgotPasswordRequest" } } },
+    },
+    responses: {
+      200: { description: "Generic anti-enumeration response" },
+      429: { description: "Cooldown active or 24h limit reached" },
+    },
+  },
+},
+"/auth/reset-password": {
+  post: {
+    tags: ["Authentication"],
+    summary: "Verify reset OTP and set a new password",
+    requestBody: {
+      required: true,
+      content: { "application/json": { schema: { $ref: "#/components/schemas/ResetPasswordRequest" } } },
+    },
+    responses: {
+      200: { description: "Password reset successfully" },
+      400: { description: "Invalid/expired/max-attempts OTP" },
+    },
+  },
+},
     "/auth/login": {
       post: {
         tags: ["Authentication"],
         summary: "User Login",
-        description: "Pass `x-client-platform: APP` in header so Flutter receives refreshToken in JSON body.",
+               description: "Pass `x-client-platform: MOBILE_ANDROID` or `MOBILE_IOS` in header so Flutter receives refreshToken in JSON body.",
         parameters: [
           {
             in: "header",
             name: "x-client-platform",
-            schema: { type: "string", default: "APP " },
-            description: "Pass APP for Mobile/Flutter apps",
+            schema: { type: "string", enum: ["WEB", "MOBILE_ANDROID", "MOBILE_IOS"], default: "MOBILE_ANDROID" },
+            description: "Pass MOBILE_ANDROID or MOBILE_IOS for Mobile/Flutter apps",
           },
         ],
         requestBody: {
@@ -291,13 +331,11 @@ export const swaggerSpec = {
       post: {
         tags: ["Authentication"],
         summary: "Refresh Access Token",
-        description: "Mobile clients pass refreshToken in request body with header `x-client-platform: APP`.",
-        parameters: [
+description: "Mobile clients pass refreshToken in request body with header `x-client-platform: MOBILE_ANDROID` or `MOBILE_IOS`.",        parameters: [
           {
             in: "header",
             name: "x-client-platform",
-            schema: { type: "string", default: "APP" },
-          },
+schema: { type: "string", enum: ["WEB", "MOBILE_ANDROID", "MOBILE_IOS"], default: "MOBILE_ANDROID" },          },
         ],
         requestBody: {
           content: {
@@ -381,8 +419,7 @@ export const swaggerSpec = {
           {
             in: "header",
             name: "x-client-platform",
-            schema: { type: "string", default: "APP" },
-          },
+            schema: { type: "string", enum: ["WEB", "MOBILE_ANDROID", "MOBILE_IOS"], default: "MOBILE_ANDROID" },          },
         ],
         requestBody: {
           content: {

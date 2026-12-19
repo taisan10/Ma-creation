@@ -30,7 +30,7 @@ export async function sendEmailViaProvider({
         to: toEmail,
         templateId: templateId || null,
         subject: subject || null,
-                params,
+        params,
       },
       "[Email Console] Simulated dispatch",
     );

@@ -1,0 +1,4 @@
+$ node --input-type=module -e "import crypto from 'node:crypto'; const expected='a'.repeat(64); const sig='a'.repeat(63)+'é'; console.log('strEq:', expected.length===sig.length, 'bufLens:', Buffer.from(expected).length, Buffer.from(sig).length); try { crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(sig)); } catch (e) { console.log(e.name, e.message); }"
+strEq: true bufLens: 64 65
+RangeError Input buffers must have the same byte length
+exit=0

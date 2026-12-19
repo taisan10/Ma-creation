@@ -1,0 +1,17 @@
+$ Get-Content "backend/src/services/auth.service.js" | Select-Object -Index (215..243)
+      // Automatic Breach Containment: Invalidate all sessions of this user
+      await RefreshToken.updateMany(
+        { userId: existingToken.userId, sessionId: existingToken.sessionId },
+        { $set: { isRevoked: true, revokedReason: "POSSIBLE_TOKEN_THEFT_DETECTED" } },
+      );
+      await AccessTokenSession.deleteMany({
+        userId: existingToken.userId,
+        sessionId: existingToken.sessionId,
+      });
+      throw new Error("Token reuse detected. All sessions terminated for security.");
+    }
+    const user = await User.findById(existingToken.userId);
+    if (!user || !user.isActive) {
+      throw new Error("User account is inactive or not found");
+    }
+exit=0
