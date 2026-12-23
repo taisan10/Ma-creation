@@ -20,6 +20,11 @@ export async function listCoursesAdmin(req, res) {
   res.json({ success: true, courses })
 }
 
+export async function updateCourse(req, res) {
+  const course = await CourseService.updateCourse(req.params.id, req.body)
+  res.json({ success: true, course })
+}
+
 export async function createVideoMeta(req, res) {
   const video = await CourseService.createVideoMeta(req.body)
   res.status(201).json({ success: true, video })
@@ -27,6 +32,11 @@ export async function createVideoMeta(req, res) {
 
 export async function listVideosAdmin(req, res) {
   const videos = await CourseService.listVideosAdmin(req.query.courseId)
+  res.json({ success: true, videos })
+}
+
+export async function reorderVideos(req, res) {
+  const videos = await CourseService.reorderVideos(req.params.courseId, req.body.orderedIds)
   res.json({ success: true, videos })
 }
 

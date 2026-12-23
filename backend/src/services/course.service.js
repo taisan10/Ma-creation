@@ -2,104 +2,192 @@ import { AppError } from "../utils/AppError.js";
 import Category from "../models/LMS/Category.js";
 import Course from "../models/LMS/Course.js";
 import Video from "../models/LMS/Video.js";
+import Plan from "../models/CMS/Plan.js";
 import Payment, { ENTITLED_PAYMENT_STATUSES } from "../models/LMS/Payment.js";
 import WatchLog from "../models/LMS/WatchLog.js";
 import { env } from "../config/env.js";
 import { formatWatchProgress } from "../utils/watchProgress.util.js";
 import { purgeVideoArtifacts } from "../utils/videoCleanup.util.js";
 
+const OBJECT_ID_REGEX = /^[0-9a-fA-F]{24}$/;
+const DEFAULT_ADMIN_LIMIT = 500;
+
+const COURSE_REF_MODELS = {
+  category: Category,
+  plan: Plan,
+};
+
+const COURSE_FIELDS = [
+  "category",
+  "plan",
+  "title",
+  "description",
+  "thumbnailUrl",
+  "order",
+  "active",
+];
+
+function pickAllowed(source, keys) {
+  return Object.fromEntries(
+    keys
+      .filter((key) => source?.[key] !== undefined)
+      .map((key) => [key, source[key]]),
+  );
+}
+
+function escapeRegex(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+async function assertCourseRefsExist(data) {
+  await Promise.all(
+    Object.entries(COURSE_REF_MODELS)
+      .filter(([key]) => data[key] !== undefined)
+      .map(async ([key, Model]) => {
+        if (!(await Model.exists({ _id: data[key] }))) {
+          throw new AppError(
+            `${key} not found`,
+            404,
+            `${key.toUpperCase()}_NOT_FOUND`,
+          );
+        }
+      }),
+  );
+}
+
+
+async function getEntitledPlanIds(userId) {
+  return await Payment.distinct("plan", {
+    user: userId,
+    status: { $in: ENTITLED_PAYMENT_STATUSES },
+  });
+}
+
+async function purgeVideos(videos) {
+  if (!videos.length) return;
+  await Promise.allSettled(
+    videos.map((v) =>
+      purgeVideoArtifacts({
+        videoId: v._id,
+        courseId: v.course,
+        hlsDirectory: v.hlsDirectory,
+      }),
+    ),
+  );
+}
+
+
 export class CourseService {
-  // Category operations
-  static async createCategory({ name, slug, description, order }) {
-    if (!name || !slug)
-      throw new AppError("name and slug are required", 400, "BAD_REQUEST");
+
+
+  // ---------------- Category operations ----------------
+
+
+   static async createCategory({ name, slug, description, order }) {
     return await Category.create({ name, slug, description, order });
   }
 
-  static async listCategoriesAdmin() {
-    return await Category.find().sort({ order: 1, createdAt: 1 });
+
+ static async listCategoriesAdmin(limit = DEFAULT_ADMIN_LIMIT) {
+    return await Category.find()
+      .sort({ order: 1, createdAt: 1 })
+      .limit(limit)
+      .lean();
   }
 
-  static async deleteCategory(categoryId) {
-    const category = await Category.findById(categoryId);
+
+
+   static async deleteCategory(categoryId) {
+    const category = await Category.findByIdAndDelete(categoryId)
+      .select("_id")
+      .lean();
     if (!category) throw new AppError("Category not found", 404, "NOT_FOUND");
 
-    const courses = await Course.find({ category: category._id }).select("_id").lean();
-    const courseIds = courses.map((c) => c._id);
+    const courses = await Course.find({ category: category._id })
+      .select("_id")
+      .lean();
+    if (!courses.length) return;
 
+    const courseIds = courses.map((c) => c._id);
     const videos = await Video.find({ course: { $in: courseIds } })
       .select("_id course hlsDirectory")
       .lean();
-    await Video.deleteMany({ course: { $in: courseIds } });
-    await Course.deleteMany({ category: category._id });
-    await category.deleteOne();
-    await Promise.allSettled(
-      videos.map((v) =>
-        purgeVideoArtifacts({
-          videoId: v._id,
-          courseId: v.course,
-          hlsDirectory: v.hlsDirectory,
-        }),
-      ),
-    );
+
+    await Promise.all([
+      Video.deleteMany({ course: { $in: courseIds } }),
+      Course.deleteMany({ category: category._id }),
+    ]);
+
+    await purgeVideos(videos);
   }
 
-  // Course operations
-  static async createCourse({
-    category,
-    plan,
-    title,
-    description,
-    thumbnailUrl,
-    order,
-    active,
-  }) {
-    if (!category || !plan || !title)
-      throw new AppError(
-        "category, plan and title are required",
-        400,
-        "BAD_REQUEST",
-      );
-    return await Course.create({
-      category,
-      plan,
-      title,
-      description,
-      thumbnailUrl,
-      order,
-      ...(typeof active === "boolean" ? { active } : {}),
-    });
+
+  // ---------------- Course operations ----------------
+
+  static async createCourse(rawData) {
+    const data = pickAllowed(rawData, COURSE_FIELDS);
+    await assertCourseRefsExist(data);
+    return await Course.create(data);
   }
 
-  static async listCoursesAdmin() {
+
+
+ static async listCoursesAdmin(limit = DEFAULT_ADMIN_LIMIT) {
     return await Course.find()
       .populate("category", "name slug")
       .populate("plan", "name price")
-      .sort({ order: 1, createdAt: 1 });
+      .sort({ order: 1, createdAt: 1 })
+      .limit(limit)
+      .lean();
   }
 
+  
+  static async updateCourse(courseId, rawData) {
+    const data = pickAllowed(rawData, COURSE_FIELDS);
+    if (!Object.keys(data).length) {
+      throw new AppError(
+        "At least one valid field must be provided",
+        400,
+        "BAD_REQUEST",
+      );
+    }
+
+    await assertCourseRefsExist(data);
+
+    const course = await Course.findByIdAndUpdate(
+      courseId,
+      { $set: data },
+      { new: true, runValidators: true },
+    )
+      .populate("category", "name slug")
+      .populate("plan", "name price")
+      .lean();
+
+    if (!course) throw new AppError("Course not found", 404, "NOT_FOUND");
+    return course;
+  }
+
+
+  
   static async deleteCourse(courseId) {
-    const course = await Course.findById(courseId);
+    const course = await Course.findByIdAndDelete(courseId)
+      .select("_id")
+      .lean();
     if (!course) throw new AppError("Course not found", 404, "NOT_FOUND");
 
     const videos = await Video.find({ course: course._id })
       .select("_id course hlsDirectory")
       .lean();
-    await Video.deleteMany({ course: course._id });
-    await course.deleteOne();
-    await Promise.allSettled(
-      videos.map((v) =>
-        purgeVideoArtifacts({
-          videoId: v._id,
-          courseId: v.course,
-          hlsDirectory: v.hlsDirectory,
-        }),
-      ),
-    );
+
+    if (videos.length) {
+      await Video.deleteMany({ course: course._id });
+      await purgeVideos(videos);
+    }
   }
 
-  // Video operations
-  static async createVideoMeta({
+    // ---------------- Video operations ----------------
+
+      static async createVideoMeta({
     course,
     title,
     description,
@@ -107,19 +195,18 @@ export class CourseService {
     durationSeconds,
     maxWatchMultiplier,
   }) {
-    if (!course || !title)
-      throw new AppError("course and title are required", 400, "BAD_REQUEST");
-
-    const courseExists = await Course.exists({ _id: course });
-    if (!courseExists)
-      throw new AppError("Course does not exist", 404, "COURSE_NOT_FOUND");
-
     const cleanTitle = title.trim();
-    const escaped = cleanTitle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const existingVideo = await Video.findOne({
-      course,
-      title: { $regex: new RegExp(`^${escaped}$`, "i") },
-    });
+    const [courseExists, existingVideo] = await Promise.all([
+      Course.exists({ _id: course }),
+      Video.exists({
+        course,
+        title: { $regex: new RegExp(`^${escapeRegex(cleanTitle)}$`, "i") },
+      }),
+    ]);
+
+    if (!courseExists) {
+      throw new AppError("Course does not exist", 404, "COURSE_NOT_FOUND");
+    }
     if (existingVideo) {
       throw new AppError(
         `A video with title "${cleanTitle}" already exists in this course`,
@@ -140,16 +227,61 @@ export class CourseService {
     });
   }
 
-  static async listVideosAdmin(courseId) {
-    const filter = courseId ? { course: courseId } : {};
-    return await Video.find(filter).sort({ order: 1, createdAt: 1 }).lean();
-  }
+    static async listVideosAdmin(courseId, limit = DEFAULT_ADMIN_LIMIT) {
+    if (
+      courseId !== undefined &&
+      (typeof courseId !== "string" || !OBJECT_ID_REGEX.test(courseId))
+    ) {
+      throw new AppError("Invalid course ID format", 400, "VALIDATION_ERROR");
+    }
 
+    const filter = courseId ? { course: courseId } : {};
+    return await Video.find(filter)
+      .sort({ order: 1, createdAt: 1 })
+      .limit(limit)
+      .lean();
+  }
+  
+
+  static async reorderVideos(courseId, orderedIds) {
+    const existingVideos = await Video.find({ course: courseId })
+      .select("_id")
+      .lean();
+    const existingSet = new Set(existingVideos.map((v) => String(v._id)));
+
+    const isValidOrder =
+      existingVideos.length === orderedIds.length &&
+      orderedIds.every((id) => existingSet.has(id));
+
+    if (!isValidOrder) {
+      throw new AppError(
+        "Video list is out of date or contains invalid videos. Please refresh and try again.",
+        400,
+        "INVALID_VIDEO_ORDER",
+      );
+    }
+
+    await Video.bulkWrite(
+      orderedIds.map((id, index) => ({
+        updateOne: {
+          filter: { _id: id, course: courseId },
+          update: { $set: { order: index } },
+        },
+      })),
+      { ordered: false },
+    );
+
+    return await Video.find({ course: courseId })
+      .sort({ order: 1, createdAt: 1 })
+      .lean();
+  }
+  
   static async deleteVideo(videoId) {
-    const video = await Video.findById(videoId).select("_id course hlsDirectory");
+    const video = await Video.findByIdAndDelete(videoId)
+      .select("_id course hlsDirectory")
+      .lean();
     if (!video) throw new AppError("Video not found", 404, "NOT_FOUND");
 
-    await video.deleteOne();
     await purgeVideoArtifacts({
       videoId: video._id,
       courseId: video.course,
@@ -157,26 +289,21 @@ export class CourseService {
     });
   }
 
-  // Customer Course checks
+  // ---------------- Customer Course checks ----------------
+
+  
   static async hasAnyPaidCourse(userId) {
-    const paidPlanIds = await Payment.distinct("plan", {
-      user: userId,
-      status: { $in: ENTITLED_PAYMENT_STATUSES },
-    });
+    const paidPlanIds = await getEntitledPlanIds(userId);
     if (!paidPlanIds.length) return false;
-    const count = await Course.countDocuments({
-      plan: { $in: paidPlanIds },
-      active: true,
-    });
-    return count > 0;
+    return Boolean(
+      await Course.exists({ plan: { $in: paidPlanIds }, active: true }),
+    );
   }
 
-  static async listUserCourses(userId) {
-    const paidPlanIds = await Payment.distinct("plan", {
-      user: userId,
-     status: { $in: ENTITLED_PAYMENT_STATUSES },
-    });
-    if (paidPlanIds.length === 0) return [];
+
+   static async listUserCourses(userId) {
+    const paidPlanIds = await getEntitledPlanIds(userId);
+    if (!paidPlanIds.length) return [];
 
     const courses = await Course.find({
       plan: { $in: paidPlanIds },
@@ -184,12 +311,13 @@ export class CourseService {
     })
       .populate("category", "name slug order")
       .populate("plan", "name")
-      .sort({ order: 1, createdAt: 1 });
+      .sort({ order: 1, createdAt: 1 })
+      .lean();
 
     const grouped = new Map();
     for (const course of courses) {
       const cat = course.category;
-      const key = cat?._id?.toString() || "uncategorized";
+      const key = cat?._id ? String(cat._id) : "uncategorized";
       if (!grouped.has(key)) grouped.set(key, { category: cat, courses: [] });
       grouped.get(key).courses.push({
         _id: course._id,
@@ -214,7 +342,7 @@ export class CourseService {
       .sort({ order: 1, createdAt: 1 })
       .lean();
 
-    if (!userId || videos.length === 0) return videos;
+    if (!userId || !videos.length) return videos;
 
     const logs = await WatchLog.find({
       user: userId,

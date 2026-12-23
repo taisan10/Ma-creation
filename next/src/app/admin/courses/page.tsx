@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useMemo } from "react";
-import { Plus, Video, Trash2, Layers, Filter, ChevronDown, Check } from "lucide-react";
+import { Plus, Video, Trash2, Layers, Filter, ChevronDown, Check, Pencil, Loader2 } from "lucide-react";
 import { AdminPageHeader } from "@/components/ui/admin-page-header";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -48,7 +48,7 @@ export default function AdminCoursesPage() {
   const { data: courses = [], isLoading, isRefetching, refetch, error } = useCourses();
   const { data: categories = [] } = useCategories();
   const { data: plans = [] } = useCatalogPlans();
-  const { deleteCourse } = useCourseMutations();
+  const { updateCourse, deleteCourse } = useCourseMutations();
 
   // Filters & State
   const [filterTab, setFilterTab] = useState<FilterTab>("all");
@@ -72,9 +72,15 @@ export default function AdminCoursesPage() {
   const [pageSize, setPageSize] = useState(15);
 
   // Dialog / Sheet states
-  const [createOpen, setCreateOpen] = useState(false);
+  const [courseDialogOpen, setCourseDialogOpen] = useState(false);
+  const [editingCourse, setEditingCourse] = useState<CourseItem | null>(null);
   const [categoryManagerOpen, setCategoryManagerOpen] = useState(false);
-  const [activeCourseForLessons, setActiveCourseForLessons] = useState<CourseItem | null>(null);
+  const [activeCourseIdForLessons, setActiveCourseIdForLessons] = useState<string | null>(null);
+
+  const activeCourseForLessons = useMemo(
+    () => courses.find((c) => c._id === activeCourseIdForLessons) ?? null,
+    [courses, activeCourseIdForLessons],
+  );
 
   // Filtering
   const filteredCourses = useMemo(() => {
@@ -115,13 +121,20 @@ export default function AdminCoursesPage() {
     if (confirm(`Are you sure you want to delete course "${course.title}"? Associated video streams will be removed.`)) {
       try {
         await deleteCourse.mutateAsync(course._id);
-        if (activeCourseForLessons?._id === course._id) {
-          setActiveCourseForLessons(null);
+        if (activeCourseIdForLessons === course._id) {
+          setActiveCourseIdForLessons(null);
         }
       } catch {
         // Handled in mutation hook
       }
     }
+  };
+
+  const handleTogglePublish = (course: CourseItem) => {
+    updateCourse.mutate({
+      courseId: course._id,
+      data: { active: !course.active },
+    });
   };
 
   return (
@@ -145,7 +158,10 @@ export default function AdminCoursesPage() {
         <Button
           size="sm"
           className="h-8 text-xs font-medium gap-1.5"
-          onClick={() => setCreateOpen(true)}
+          onClick={() => {
+            setEditingCourse(null);
+            setCourseDialogOpen(true);
+          }}
         >
           <Plus className="h-3.5 w-3.5" />
           Create Course
@@ -311,19 +327,32 @@ export default function AdminCoursesPage() {
                         </Badge>
                       </TableCell>
 
-                      {/* Status */}
+                      {/* Status (1-click Publish / Draft toggle) */}
                       <TableCell>
-                        {course.active ? (
-                          <Badge variant="outline" className="text-[10px] font-normal tracking-wide text-muted-foreground gap-1">
-                            <span className="inline-block h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                            Published
-                          </Badge>
-                        ) : (
-                          <Badge variant="outline" className="text-[10px] font-normal tracking-wide text-muted-foreground gap-1">
-                            <span className="inline-block h-1.5 w-1.5 rounded-full bg-muted-foreground/40" />
-                            Draft
-                          </Badge>
-                        )}
+                        <button
+                          type="button"
+                          onClick={() => handleTogglePublish(course)}
+                          disabled={updateCourse.isPending && updateCourse.variables?.courseId === course._id}
+                          title={course.active ? "Click to move to Draft" : "Click to publish course"}
+                          className="cursor-pointer rounded-full focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-60"
+                        >
+                          {updateCourse.isPending && updateCourse.variables?.courseId === course._id ? (
+                            <Badge variant="outline" className="text-[10px] font-normal tracking-wide text-muted-foreground gap-1">
+                              <Loader2 className="h-2.5 w-2.5 animate-spin" />
+                              Saving
+                            </Badge>
+                          ) : course.active ? (
+                            <Badge variant="outline" className="text-[10px] font-normal tracking-wide text-muted-foreground gap-1 hover:border-foreground/40 transition-colors">
+                              <span className="inline-block h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                              Published
+                            </Badge>
+                          ) : (
+                            <Badge variant="outline" className="text-[10px] font-normal tracking-wide text-muted-foreground gap-1 hover:border-foreground/40 transition-colors">
+                              <span className="inline-block h-1.5 w-1.5 rounded-full bg-muted-foreground/40" />
+                              Draft
+                            </Badge>
+                          )}
+                        </button>
                       </TableCell>
 
                       {/* Created Date */}
@@ -338,10 +367,23 @@ export default function AdminCoursesPage() {
                             size="sm"
                             variant="outline"
                             className="h-7 text-xs px-2.5 gap-1.5 font-medium text-foreground hover:bg-muted/50"
-                            onClick={() => setActiveCourseForLessons(course)}
+                            onClick={() => setActiveCourseIdForLessons(course._id)}
                           >
                             <Video className="h-3 w-3 text-muted-foreground" />
                             Manage Lessons
+                          </Button>
+
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="h-7 w-7 p-0 text-muted-foreground hover:text-foreground transition-colors"
+                            onClick={() => {
+                              setEditingCourse(course);
+                              setCourseDialogOpen(true);
+                            }}
+                            title="Edit course"
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
                           </Button>
 
                           <Button
@@ -377,8 +419,15 @@ export default function AdminCoursesPage() {
         )}
       </Card>
 
-      {/* Create Course Dialog */}
-      <CourseDialog open={createOpen} onOpenChange={setCreateOpen} />
+      {/* Create / Edit Course Dialog */}
+      <CourseDialog
+        course={editingCourse}
+        open={courseDialogOpen}
+        onOpenChange={(open) => {
+          setCourseDialogOpen(open);
+          if (!open) setEditingCourse(null);
+        }}
+      />
 
       {/* Category Manager Dialog */}
       <CategoryManagerDialog
@@ -390,7 +439,7 @@ export default function AdminCoursesPage() {
       <CourseLessonsSheet
         course={activeCourseForLessons}
         open={Boolean(activeCourseForLessons)}
-        onOpenChange={(open) => !open && setActiveCourseForLessons(null)}
+        onOpenChange={(open) => !open && setActiveCourseIdForLessons(null)}
       />
     </div>
   );

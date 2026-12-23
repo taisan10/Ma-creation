@@ -8,7 +8,10 @@ import { toast } from "sonner";
 export interface CategoryItem {
   _id: string;
   name: string;
+  slug?: string;
   description?: string;
+  order?: number;
+  active?: boolean;
   createdAt?: string;
 }
 
@@ -45,6 +48,7 @@ export interface VideoItem {
   processingProgress: number;
   errorMessage?: string | null;
   fileSizeBytes?: number;
+  maxWatchMultiplier?: number | null;
   isHlsReady?: boolean;
   hlsDirectory?: string;
   hlsManifestKey?: string;
@@ -140,7 +144,7 @@ export function useCourseVideos(courseId?: string | null) {
 }
 
 /**
- * Course and Video Actions (Create, Delete)
+ * Course and Video Actions (Create, Update, Reorder, Delete)
  */
 export function useCourseMutations() {
   const queryClient = useQueryClient();
@@ -164,6 +168,103 @@ export function useCourseMutations() {
     },
     onError: (err: Error) => {
       toast.error(err.message || "Failed to create course");
+    },
+  });
+
+  const updateCourse = useMutation({
+    mutationFn: async ({
+      courseId,
+      data,
+    }: {
+      courseId: string;
+      data: Partial<{
+        title: string;
+        description: string;
+        category: string;
+        plan: string;
+        thumbnailUrl: string;
+        order: number;
+        active: boolean;
+      }>;
+    }) => {
+      return await api<{ success: boolean; course: CourseItem }>(`/admin/lms/courses/${courseId}`, {
+        method: "PATCH",
+        body: JSON.stringify(data),
+      });
+    },
+    onMutate: async ({ courseId, data }) => {
+      await queryClient.cancelQueries({ queryKey: adminKeys.courses() });
+      const previous = queryClient.getQueryData<CourseItem[]>(adminKeys.courses());
+      if (previous && typeof data.active === "boolean") {
+        queryClient.setQueryData<CourseItem[]>(
+          adminKeys.courses(),
+          previous.map((c) => (c._id === courseId ? { ...c, active: data.active! } : c)),
+        );
+      }
+      return { previous };
+    },
+    onSuccess: (res, variables) => {
+      queryClient.setQueryData<CourseItem[]>(adminKeys.courses(), (old) =>
+        old ? old.map((c) => (c._id === variables.courseId ? res.course : c)) : old,
+      );
+      const keys = Object.keys(variables.data);
+      if (keys.length === 1 && keys[0] === "active") {
+        toast.success(res.course.active ? "Course published" : "Course moved to Draft");
+      } else {
+        toast.success("Course updated successfully");
+      }
+    },
+    onError: (err: Error, _variables, context) => {
+      if (context?.previous) {
+        queryClient.setQueryData(adminKeys.courses(), context.previous);
+      }
+      toast.error(err.message || "Failed to update course");
+    },
+  });
+
+  const reorderVideos = useMutation({
+    mutationFn: async ({
+      courseId,
+      orderedIds,
+    }: {
+      courseId: string;
+      orderedIds: string[];
+    }) => {
+      return await api<{ success: boolean; videos: VideoItem[] }>(
+        `/admin/lms/courses/${courseId}/videos/reorder`,
+        {
+          method: "PATCH",
+          body: JSON.stringify({ orderedIds }),
+        },
+      );
+    },
+    onMutate: async ({ courseId, orderedIds }) => {
+      const key = adminKeys.videos(courseId);
+      await queryClient.cancelQueries({ queryKey: key });
+      const previous = queryClient.getQueryData<VideoItem[]>(key);
+      if (previous) {
+        const videoMap = new Map(previous.map((v) => [v._id, v]));
+        const next = orderedIds
+          .map((id, idx) => {
+            const item = videoMap.get(id);
+            return item ? { ...item, order: idx } : null;
+          })
+          .filter((item): item is VideoItem => item !== null);
+        if (next.length === previous.length) {
+          queryClient.setQueryData<VideoItem[]>(key, next);
+        }
+      }
+      return { previous, key };
+    },
+    onSuccess: (res, variables) => {
+      queryClient.setQueryData<VideoItem[]>(adminKeys.videos(variables.courseId), res.videos);
+      toast.success("Lesson order updated");
+    },
+    onError: (err: Error, _variables, context) => {
+      if (context?.previous) {
+        queryClient.setQueryData(context.key, context.previous);
+      }
+      toast.error(err.message || "Failed to reorder lessons");
     },
   });
 
@@ -205,6 +306,40 @@ export function useCourseMutations() {
     },
   });
 
+  const updateCategory = useMutation({
+    mutationFn: async ({
+      categoryId,
+      data,
+    }: {
+      categoryId: string;
+      data: Partial<{
+        name: string;
+        slug: string;
+        description: string;
+        order: number;
+        active: boolean;
+      }>;
+    }) => {
+      return await api<{ success: boolean; category: CategoryItem }>(
+        `/admin/lms/categories/${categoryId}`,
+        {
+          method: "PATCH",
+          body: JSON.stringify(data),
+        },
+      );
+    },
+    onSuccess: (res, variables) => {
+      queryClient.setQueryData<CategoryItem[]>(adminKeys.categories(), (old) =>
+        old ? old.map((c) => (c._id === variables.categoryId ? res.category : c)) : old,
+      );
+      toast.success("Category updated successfully");
+      queryClient.invalidateQueries({ queryKey: adminKeys.courses() });
+    },
+    onError: (err: Error) => {
+      toast.error(err.message || "Failed to update category");
+    },
+  });
+
   const deleteCategory = useMutation({
     mutationFn: async (categoryId: string) => {
       return await api<{ success: boolean }>(`/admin/lms/categories/${categoryId}`, {
@@ -218,6 +353,41 @@ export function useCourseMutations() {
     },
     onError: (err: Error) => {
       toast.error(err.message || "Failed to delete category");
+    },
+  });
+
+  const updateVideo = useMutation({
+    mutationFn: async ({
+      videoId,
+      data,
+    }: {
+      videoId: string;
+      courseId: string;
+      data: Partial<{
+        title: string;
+        description: string;
+        thumbnailUrl: string;
+        order: number;
+        maxWatchMultiplier: number | null;
+        active: boolean;
+      }>;
+    }) => {
+      return await api<{ success: boolean; video: VideoItem }>(
+        `/admin/lms/videos/${videoId}`,
+        {
+          method: "PATCH",
+          body: JSON.stringify(data),
+        },
+      );
+    },
+    onSuccess: (res, variables) => {
+      queryClient.setQueryData<VideoItem[]>(adminKeys.videos(variables.courseId), (old) =>
+        old ? old.map((v) => (v._id === variables.videoId ? res.video : v)) : old,
+      );
+      toast.success("Lesson updated successfully");
+    },
+    onError: (err: Error) => {
+      toast.error(err.message || "Failed to update lesson");
     },
   });
 
@@ -238,9 +408,13 @@ export function useCourseMutations() {
 
   return {
     createCourse,
+    updateCourse,
+    reorderVideos,
     deleteCourse,
     createCategory,
+    updateCategory,
     deleteCategory,
+    updateVideo,
     deleteVideo,
   };
 }

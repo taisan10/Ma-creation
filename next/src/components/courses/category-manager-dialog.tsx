@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Plus, Trash2, Layers, Loader2 } from "lucide-react";
+import { Plus, Pencil, Trash2, Layers, Loader2 } from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -29,27 +29,75 @@ export function CategoryManagerDialog({
   onOpenChange,
 }: CategoryManagerDialogProps) {
   const { data: categories = [], isLoading } = useCategories();
-  const { createCategory, deleteCategory } = useCourseMutations();
+  const { createCategory, updateCategory, deleteCategory } = useCourseMutations();
 
   const [name, setName] = useState("");
+  const [slug, setSlug] = useState("");
   const [description, setDescription] = useState("");
   const [isCreating, setIsCreating] = useState(false);
+  const [editingCategory, setEditingCategory] = useState<CategoryItem | null>(null);
 
-  const handleCreate = async (e: React.FormEvent) => {
+  const isFormOpen = isCreating || Boolean(editingCategory);
+  const isSaving = createCategory.isPending || updateCategory.isPending;
+
+  const resetForm = () => {
+    setName("");
+    setSlug("");
+    setDescription("");
+    setIsCreating(false);
+    setEditingCategory(null);
+  };
+
+  const startCreate = () => {
+    setEditingCategory(null);
+    setName("");
+    setSlug("");
+    setDescription("");
+    setIsCreating(true);
+  };
+
+  const startEdit = (category: CategoryItem) => {
+    setIsCreating(false);
+    setEditingCategory(category);
+    setName(category.name);
+    setSlug(category.slug ?? "");
+    setDescription(category.description ?? "");
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name.trim()) {
+    const cleanName = name.trim();
+    if (!cleanName) {
       toast.error("Category name is required");
       return;
     }
 
     try {
-      await createCategory.mutateAsync({
-        name: name.trim(),
-        description: description.trim() || undefined,
-      });
-      setName("");
-      setDescription("");
-      setIsCreating(false);
+      if (editingCategory) {
+        const cleanSlug = slug
+          .trim()
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, "-")
+          .replace(/^-+|-+$/g, "");
+        if (!cleanSlug) {
+          toast.error("Valid category slug is required");
+          return;
+        }
+        await updateCategory.mutateAsync({
+          categoryId: editingCategory._id,
+          data: {
+            name: cleanName,
+            slug: cleanSlug,
+            description: description.trim(),
+          },
+        });
+      } else {
+        await createCategory.mutateAsync({
+          name: cleanName,
+          description: description.trim() || undefined,
+        });
+      }
+      resetForm();
     } catch {
       // Handled in mutation hook
     }
@@ -63,6 +111,9 @@ export function CategoryManagerDialog({
     ) {
       try {
         await deleteCategory.mutateAsync(category._id);
+        if (editingCategory?._id === category._id) {
+          resetForm();
+        }
       } catch {
         // Handled in mutation hook
       }
@@ -70,7 +121,13 @@ export function CategoryManagerDialog({
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) resetForm();
+        onOpenChange(nextOpen);
+      }}
+    >
       <DialogContent className="sm:max-w-[540px]">
         <DialogHeader>
           <div className="flex items-center justify-between pr-6">
@@ -83,15 +140,15 @@ export function CategoryManagerDialog({
                   Manage Course Categories
                 </DialogTitle>
                 <DialogDescription className="text-xs text-muted-foreground">
-                  Create, view, or remove curriculum categories.
+                  Create, edit, or remove curriculum categories.
                 </DialogDescription>
               </div>
             </div>
-            {!isCreating && (
+            {!isFormOpen && (
               <Button
                 size="sm"
                 className="h-8 text-xs font-medium gap-1"
-                onClick={() => setIsCreating(true)}
+                onClick={startCreate}
               >
                 <Plus className="h-3.5 w-3.5" />
                 Add Category
@@ -101,9 +158,13 @@ export function CategoryManagerDialog({
         </DialogHeader>
 
         <div className="space-y-4 pt-2">
-          {/* New Category Form */}
-          {isCreating && (
-            <form onSubmit={handleCreate} className="p-3.5 rounded-xl border border-border/80 bg-muted/40 space-y-3">
+          {/* Create / Edit Category Form */}
+          {isFormOpen && (
+            <form onSubmit={handleSubmit} className="p-3.5 rounded-xl border border-border/80 bg-muted/40 space-y-3">
+              <p className="text-xs font-medium text-foreground">
+                {editingCategory ? `Editing "${editingCategory.name}"` : "New Category"}
+              </p>
+
               <div className="space-y-1.5">
                 <Label htmlFor="cat-name" className="text-xs font-medium">
                   Category Name <span className="text-destructive">*</span>
@@ -114,9 +175,27 @@ export function CategoryManagerDialog({
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   className="h-8 text-xs bg-background"
+                  maxLength={120}
                   required
                 />
               </div>
+
+              {editingCategory && (
+                <div className="space-y-1.5">
+                  <Label htmlFor="cat-slug" className="text-xs font-medium">
+                    Slug <span className="text-destructive">*</span>
+                  </Label>
+                  <Input
+                    id="cat-slug"
+                    placeholder="e.g. gem-services"
+                    value={slug}
+                    onChange={(e) => setSlug(e.target.value)}
+                    className="h-8 text-xs bg-background font-mono"
+                    maxLength={120}
+                    required
+                  />
+                </div>
+              )}
 
               <div className="space-y-1.5">
                 <Label htmlFor="cat-desc" className="text-xs font-medium">
@@ -128,6 +207,7 @@ export function CategoryManagerDialog({
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
                   className="h-8 text-xs bg-background"
+                  maxLength={500}
                 />
               </div>
 
@@ -137,11 +217,7 @@ export function CategoryManagerDialog({
                   variant="outline"
                   size="sm"
                   className="h-7 text-xs"
-                  onClick={() => {
-                    setIsCreating(false);
-                    setName("");
-                    setDescription("");
-                  }}
+                  onClick={resetForm}
                 >
                   Cancel
                 </Button>
@@ -149,12 +225,12 @@ export function CategoryManagerDialog({
                   type="submit"
                   size="sm"
                   className="h-7 text-xs"
-                  disabled={createCategory.isPending}
+                  disabled={isSaving}
                 >
-                  {createCategory.isPending ? (
+                  {isSaving ? (
                     <Loader2 className="h-3 w-3 animate-spin mr-1" />
                   ) : null}
-                  Save Category
+                  {editingCategory ? "Save Changes" : "Save Category"}
                 </Button>
               </div>
             </form>
@@ -171,7 +247,7 @@ export function CategoryManagerDialog({
                   size="sm"
                   variant="outline"
                   className="h-7 text-xs mt-2"
-                  onClick={() => setIsCreating(true)}
+                  onClick={startCreate}
                 >
                   Create your first category
                 </Button>
@@ -180,11 +256,18 @@ export function CategoryManagerDialog({
               categories.map((cat) => (
                 <div
                   key={cat._id}
-                  className="flex items-center justify-between gap-3 p-3 rounded-lg border border-border/60 bg-card/60 hover:border-border transition-colors"
+                  className={`flex items-center justify-between gap-3 p-3 rounded-lg border bg-card/60 hover:border-border transition-colors ${
+                    editingCategory?._id === cat._id ? "border-foreground/40" : "border-border/60"
+                  }`}
                 >
                   <div className="truncate">
                     <div className="flex items-center gap-2">
                       <span className="text-xs font-medium text-foreground">{cat.name}</span>
+                      {cat.slug && (
+                        <span className="text-[10px] text-muted-foreground font-mono">
+                          /{cat.slug}
+                        </span>
+                      )}
                     </div>
                     {cat.description && (
                       <p className="text-[11px] text-muted-foreground truncate mt-0.5">
@@ -193,7 +276,19 @@ export function CategoryManagerDialog({
                     )}
                   </div>
 
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex items-center gap-1 shrink-0">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="h-7 w-7 p-0 text-muted-foreground hover:text-foreground transition-colors"
+                      onClick={() => startEdit(cat)}
+                      disabled={isSaving}
+                      title="Edit category"
+                      aria-label={`Edit category ${cat.name}`}
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                    </Button>
                     <Button
                       type="button"
                       variant="ghost"
@@ -202,6 +297,7 @@ export function CategoryManagerDialog({
                       onClick={() => handleDelete(cat)}
                       disabled={deleteCategory.isPending}
                       title="Delete category"
+                      aria-label={`Delete category ${cat.name}`}
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </Button>

@@ -4,6 +4,7 @@ import { useState } from "react";
 import {
   Play,
   Plus,
+  Pencil,
   Trash2,
   Film,
   Clock,
@@ -11,6 +12,8 @@ import {
   AlertCircle,
   Loader2,
   RotateCcw,
+  ArrowUp,
+  ArrowDown,
 } from "lucide-react";
 import {
   Sheet,
@@ -30,6 +33,7 @@ import {
 } from "@/hooks/queries/use-courses";
 import { VideoUploadDialog } from "./video-upload-dialog";
 import { VideoPreviewDialog } from "./video-preview-dialog";
+import { VideoEditDialog } from "./video-edit-dialog";
 
 interface CourseLessonsSheetProps {
   course: CourseItem | null;
@@ -104,17 +108,29 @@ export function CourseLessonsSheet({
   onOpenChange,
 }: CourseLessonsSheetProps) {
   const { data: videos = [], isLoading } = useCourseVideos(course?._id);
-  const { deleteVideo } = useCourseMutations();
+  const { reorderVideos, deleteVideo } = useCourseMutations();
 
   // Dialog states
   const [uploadOpen, setUploadOpen] = useState(false);
   const [reuploadVideo, setReuploadVideo] = useState<VideoItem | null>(null);
+  const [editingVideo, setEditingVideo] = useState<VideoItem | null>(null);
   const [previewVideo, setPreviewVideo] = useState<VideoItem | null>(null);
 
   if (!course) return null;
 
   const categoryName = typeof course.category === "object" ? course.category?.name : "General";
   const planName = typeof course.plan === "object" ? course.plan?.name : "Linked Plan";
+
+  const handleMoveVideo = (index: number, direction: "up" | "down") => {
+    const targetIndex = direction === "up" ? index - 1 : index + 1;
+    if (targetIndex < 0 || targetIndex >= videos.length) return;
+    const nextIds = videos.map((item) => item._id);
+    [nextIds[index], nextIds[targetIndex]] = [nextIds[targetIndex], nextIds[index]];
+    reorderVideos.mutate({
+      courseId: course._id,
+      orderedIds: nextIds,
+    });
+  };
 
   const handleDeleteVideo = async (video: VideoItem) => {
     if (confirm(`Are you sure you want to delete lesson "${video.title}"? HLS streams will be purged from MinIO storage.`)) {
@@ -211,6 +227,34 @@ export function CourseLessonsSheet({
                   className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-xl border border-border/60 bg-card/60 hover:border-border transition-colors"
                 >
                   <div className="flex items-start gap-3 truncate">
+                    {videos.length > 1 && (
+                      <div className="flex flex-col gap-0.5 shrink-0 -ml-1">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="h-5 w-5 p-0 text-muted-foreground hover:text-foreground disabled:opacity-30"
+                          onClick={() => handleMoveVideo(idx, "up")}
+                          disabled={idx === 0 || reorderVideos.isPending}
+                          title="Move lesson up"
+                          aria-label={`Move ${v.title} up`}
+                        >
+                          <ArrowUp className="h-3 w-3" />
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="h-5 w-5 p-0 text-muted-foreground hover:text-foreground disabled:opacity-30"
+                          onClick={() => handleMoveVideo(idx, "down")}
+                          disabled={idx === videos.length - 1 || reorderVideos.isPending}
+                          title="Move lesson down"
+                          aria-label={`Move ${v.title} down`}
+                        >
+                          <ArrowDown className="h-3 w-3" />
+                        </Button>
+                      </div>
+                    )}
                     <div className="h-7 w-7 rounded-lg bg-muted flex items-center justify-center shrink-0 text-xs font-mono font-medium text-muted-foreground mt-0.5">
                       {idx + 1}
                     </div>
@@ -237,7 +281,7 @@ export function CourseLessonsSheet({
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2 self-end sm:self-center shrink-0">
+                  <div className="flex items-center flex-wrap justify-end gap-2 self-end sm:self-center shrink-0">
                     <VideoStatusBadge video={v} />
 
                     {v.status === "READY" && !v.active && (
@@ -284,6 +328,18 @@ export function CourseLessonsSheet({
                       type="button"
                       variant="ghost"
                       size="sm"
+                      className="h-7 w-7 p-0 text-muted-foreground hover:text-foreground transition-colors"
+                      onClick={() => setEditingVideo(v)}
+                      title="Edit lesson"
+                      aria-label={`Edit lesson ${v.title}`}
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                    </Button>
+
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
                       className="h-7 w-7 p-0 text-muted-foreground hover:text-destructive transition-colors"
                       onClick={() => handleDeleteVideo(v)}
                       disabled={deleteVideo.isPending}
@@ -310,6 +366,14 @@ export function CourseLessonsSheet({
           setUploadOpen(isOpen);
           if (!isOpen) setReuploadVideo(null);
         }}
+      />
+
+      {/* Edit Lesson Dialog */}
+      <VideoEditDialog
+        courseId={course._id}
+        video={editingVideo}
+        open={Boolean(editingVideo)}
+        onOpenChange={(isOpen) => !isOpen && setEditingVideo(null)}
       />
 
       {/* Video Preview Modal */}

@@ -228,58 +228,7 @@ const plans = [
       "Company-specific tender examples",
       "Live corporate mentoring",
     ],
-  },
-  {
-    name: "GeM Essentials",
-    price: 5000,
-    billing: "one-time",
-    category: "service",
-    features: [
-      "10–15 tender filings",
-      "30–40 product listings",
-      "Daily maintenance",
-      "Basic support",
-    ],
-  },
-  {
-    name: "GeM Elite",
-    price: 10000,
-    billing: "one-time",
-    category: "service",
-    features: [
-      "Unlimited product listings",
-      "Daily maintenance",
-      "Tender filing",
-      "OEM/Vendor assessment for 1 year",
-      "10% off OEM inclusion",
-    ],
-  },
-  {
-    name: "GeM Premium Plus",
-    price: 15000,
-    billing: "one-time",
-    category: "service",
-    featured: true,
-    features: [
-      "Everything in Elite",
-      "Advanced analytics",
-      "Price optimization",
-      "Priority support",
-      "Product catalog management",
-    ],
-  },
-  {
-    name: "GeM Business Booster",
-    price: 20000,
-    billing: "one-time",
-    category: "service",
-    features: [
-      "Everything in Premium Plus",
-      "Competitor analysis",
-      "Monthly performance report",
-      "Bid follow-up support",
-    ],
-  },
+  }, 
 ];
 const pages = [
   {
