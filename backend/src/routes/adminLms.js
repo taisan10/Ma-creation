@@ -7,9 +7,11 @@ import {
   objectIdParamSchema,
   courseIdParamSchema,
   createCategorySchema,
+  updateCategorySchema,
   createCourseSchema,
   updateCourseSchema,
   createVideoMetaSchema,
+  updateVideoMetaSchema,
   reorderVideosSchema,
 } from '../validators/course.validator.js'
 import * as c from '../controllers/courseController.js'
@@ -32,5 +34,7 @@ router.post('/videos/:id/upload', validate(objectIdParamSchema, 'params'), async
 router.delete('/videos/:id', validate(objectIdParamSchema, 'params'), asyncHandler(c.deleteVideo))
 router.delete('/categories/:id', validate(objectIdParamSchema, 'params'), asyncHandler(c.deleteCategory))
 router.delete('/courses/:id', validate(objectIdParamSchema, 'params'), asyncHandler(c.deleteCourse))
+router.patch('/categories/:id', validate(objectIdParamSchema, 'params'), validate(updateCategorySchema), asyncHandler(c.updateCategory))
+router.patch('/videos/:id', validate(objectIdParamSchema, 'params'), validate(updateVideoMetaSchema), asyncHandler(c.updateVideoMeta))
 
 export default router

@@ -59,3 +59,44 @@ export const createVideoMetaSchema = z.object({
   durationSeconds: z.number().min(0).optional(),
   maxWatchMultiplier: z.number().min(1).max(10).optional(),
 })
+
+
+const SLUG_REGEX = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
+const isSafeThumbnailUrl = (val) =>
+  val === '' || /^https?:\/\//i.test(val) || /^\/(?!\/)/.test(val)
+
+export const updateCategorySchema = z
+  .object({
+    name: z.string().trim().min(1, 'Category name cannot be empty').max(120).optional(),
+    slug: z
+      .string()
+      .trim()
+      .toLowerCase()
+      .min(1, 'Slug cannot be empty')
+      .max(120)
+      .regex(SLUG_REGEX, 'Slug must use lowercase letters, numbers, and hyphens only')
+      .optional(),
+    description: z.string().max(500).optional(),
+    order: z.number().int().min(0).optional(),
+    active: z.boolean().optional(),
+  })
+  .refine((data) => Object.keys(data).length > 0, {
+    message: 'At least one field must be provided to update',
+  })
+
+export const updateVideoMetaSchema = z
+  .object({
+    title: z.string().trim().min(1, 'Video title cannot be empty').max(160).optional(),
+    description: z.string().max(2000).optional(),
+    thumbnailUrl: z
+      .string()
+      .max(500)
+      .refine(isSafeThumbnailUrl, 'Thumbnail URL must be http(s) or a relative path')
+      .optional(),
+    order: z.number().int().min(0).optional(),
+    maxWatchMultiplier: z.number().min(1).max(10).nullable().optional(),
+    active: z.boolean().optional(),
+  })
+  .refine((data) => Object.keys(data).length > 0, {
+    message: 'At least one field must be provided to update',
+  })

@@ -75,3 +75,13 @@ export async function getCourseVideos(req, res) {
     videos,
   })
 }
+
+export async function updateCategory(req, res) {
+  const category = await CourseService.updateCategory(req.params.id, req.body)
+  res.json({ success: true, category })
+}
+
+export async function updateVideoMeta(req, res) {
+  const video = await CourseService.updateVideoMeta(req.params.id, req.body)
+  res.json({ success: true, video })
+}

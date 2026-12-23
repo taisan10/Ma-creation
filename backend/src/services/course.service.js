@@ -17,15 +17,14 @@ const COURSE_REF_MODELS = {
   plan: Plan,
 };
 
-const COURSE_FIELDS = [
-  "category",
-  "plan",
-  "title",
-  "description",
-  "thumbnailUrl",
-  "order",
-  "active",
-];
+const MONGO_DUPLICATE_KEY = 11000;
+
+const ALLOWED_FIELDS = {
+  category: ["name", "slug", "description", "order", "active"],
+  course: ["category", "plan", "title", "description", "thumbnailUrl", "order", "active"],
+  video: ["title", "description", "thumbnailUrl", "order", "maxWatchMultiplier", "active"],
+};
+
 
 function pickAllowed(source, keys) {
   return Object.fromEntries(
@@ -76,6 +75,41 @@ async function purgeVideos(videos) {
   );
 }
 
+function pickUpdatePayload(source, fields) {
+  const data = pickAllowed(source, fields);
+  if (!Object.keys(data).length) {
+    throw new AppError("At least one valid field must be provided", 400, "BAD_REQUEST");
+  }
+  return data;
+}
+
+function assertFound(doc, label) {
+  if (!doc) throw new AppError(`${label} not found`, 404, "NOT_FOUND");
+  return doc;
+}
+
+function throwIfDuplicateKey(err, message, code) {
+  if (err?.code === MONGO_DUPLICATE_KEY) {
+    throw new AppError(message, 409, code);
+  }
+  throw err;
+}
+
+async function assertUniqueVideoTitle(courseId, title, excludeId) {
+  const filter = {
+    course: courseId,
+    title: { $regex: new RegExp(`^${escapeRegex(title)}$`, "i") },
+    ...(excludeId ? { _id: { $ne: excludeId } } : {}),
+  };
+  if (await Video.exists(filter)) {
+    throw new AppError(
+      `A video with title "${title}" already exists in this course`,
+      409,
+      "DUPLICATE_TITLE",
+    );
+  }
+}
+
 
 export class CourseService {
 
@@ -83,10 +117,27 @@ export class CourseService {
   // ---------------- Category operations ----------------
 
 
-   static async createCategory({ name, slug, description, order }) {
-    return await Category.create({ name, slug, description, order });
+    static async createCategory(rawData) {
+    try {
+      return await Category.create(pickAllowed(rawData, ALLOWED_FIELDS.category));
+    } catch (err) {
+      throwIfDuplicateKey(err, "A category with this slug already exists", "DUPLICATE_SLUG");
+    }
   }
 
+    static async updateCategory(categoryId, rawData) {
+    const data = pickUpdatePayload(rawData, ALLOWED_FIELDS.category);
+    try {
+      const category = await Category.findByIdAndUpdate(
+        categoryId,
+        { $set: data },
+        { new: true, runValidators: true },
+      ).lean();
+      return assertFound(category, "Category");
+    } catch (err) {
+      throwIfDuplicateKey(err, "A category with this slug already exists", "DUPLICATE_SLUG");
+    }
+  }
 
  static async listCategoriesAdmin(limit = DEFAULT_ADMIN_LIMIT) {
     return await Category.find()
@@ -124,15 +175,13 @@ export class CourseService {
 
   // ---------------- Course operations ----------------
 
-  static async createCourse(rawData) {
-    const data = pickAllowed(rawData, COURSE_FIELDS);
+   static async createCourse(rawData) {
+    const data = pickAllowed(rawData, ALLOWED_FIELDS.course);
     await assertCourseRefsExist(data);
     return await Course.create(data);
   }
 
-
-
- static async listCoursesAdmin(limit = DEFAULT_ADMIN_LIMIT) {
+    static async listCoursesAdmin(limit = DEFAULT_ADMIN_LIMIT) {
     return await Course.find()
       .populate("category", "name slug")
       .populate("plan", "name price")
@@ -141,17 +190,9 @@ export class CourseService {
       .lean();
   }
 
-  
-  static async updateCourse(courseId, rawData) {
-    const data = pickAllowed(rawData, COURSE_FIELDS);
-    if (!Object.keys(data).length) {
-      throw new AppError(
-        "At least one valid field must be provided",
-        400,
-        "BAD_REQUEST",
-      );
-    }
 
+ static async updateCourse(courseId, rawData) {
+    const data = pickUpdatePayload(rawData, ALLOWED_FIELDS.course);
     await assertCourseRefsExist(data);
 
     const course = await Course.findByIdAndUpdate(
@@ -162,12 +203,12 @@ export class CourseService {
       .populate("category", "name slug")
       .populate("plan", "name price")
       .lean();
-
-    if (!course) throw new AppError("Course not found", 404, "NOT_FOUND");
-    return course;
+    return assertFound(course, "Course");
   }
 
 
+  
+ 
   
   static async deleteCourse(courseId) {
     const course = await Course.findByIdAndDelete(courseId)
@@ -187,7 +228,7 @@ export class CourseService {
 
     // ---------------- Video operations ----------------
 
-      static async createVideoMeta({
+    static async createVideoMeta({
     course,
     title,
     description,
@@ -196,23 +237,12 @@ export class CourseService {
     maxWatchMultiplier,
   }) {
     const cleanTitle = title.trim();
-    const [courseExists, existingVideo] = await Promise.all([
+    const [courseExists] = await Promise.all([
       Course.exists({ _id: course }),
-      Video.exists({
-        course,
-        title: { $regex: new RegExp(`^${escapeRegex(cleanTitle)}$`, "i") },
-      }),
+      assertUniqueVideoTitle(course, cleanTitle),
     ]);
-
     if (!courseExists) {
       throw new AppError("Course does not exist", 404, "COURSE_NOT_FOUND");
-    }
-    if (existingVideo) {
-      throw new AppError(
-        `A video with title "${cleanTitle}" already exists in this course`,
-        409,
-        "DUPLICATE_TITLE",
-      );
     }
 
     return await Video.create({
@@ -225,6 +255,39 @@ export class CourseService {
       status: "PENDING",
       active: false,
     });
+  }
+
+  static async updateVideoMeta(videoId, rawData) {
+    const data = pickUpdatePayload(rawData, ALLOWED_FIELDS.video);
+
+    if (data.title !== undefined || data.active === true) {
+      const existing = assertFound(
+        await Video.findById(videoId).select("course title status").lean(),
+        "Video",
+      );
+
+      if (data.active === true && existing.status !== "READY") {
+        throw new AppError(
+          "Video can only be published after transcoding is READY",
+          400,
+          "VIDEO_NOT_READY",
+        );
+      }
+
+      if (data.title !== undefined) {
+        data.title = data.title.trim();
+        if (data.title.toLowerCase() !== existing.title.toLowerCase()) {
+          await assertUniqueVideoTitle(existing.course, data.title, videoId);
+        }
+      }
+    }
+
+    const video = await Video.findByIdAndUpdate(
+      videoId,
+      { $set: data },
+      { new: true, runValidators: true },
+    ).lean();
+    return assertFound(video, "Video");
   }
 
     static async listVideosAdmin(courseId, limit = DEFAULT_ADMIN_LIMIT) {
@@ -241,7 +304,7 @@ export class CourseService {
       .limit(limit)
       .lean();
   }
-  
+
 
   static async reorderVideos(courseId, orderedIds) {
     const existingVideos = await Video.find({ course: courseId })
