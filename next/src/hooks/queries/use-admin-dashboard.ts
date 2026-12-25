@@ -15,6 +15,23 @@ export interface UserGrowthPoint {
   newUsers: number;
 }
 
+export interface DashboardRangeMeta {
+  from: string | null;
+  to: string | null;
+  bucket: "day" | "month";
+}
+
+export interface RecentTransaction {
+  _id: string;
+  name?: string;
+  email?: string;
+  user?: { _id?: string; name?: string; email?: string } | null;
+  plan?: { _id?: string; name?: string; price?: number } | null;
+  amount: number;
+  status: string;
+  createdAt: string;
+}
+
 export interface DashboardStats {
   users?: number;
   leads?: number;
@@ -23,9 +40,14 @@ export interface DashboardStats {
   plans?: number;
   pages?: number;
   faqs?: number;
+  partners?: number;
   books?: number;
   revenueTrend?: RevenuePoint[];
   userGrowth?: UserGrowthPoint[];
+  recentTransactions?: RecentTransaction[];
+  lockedUsers?: number;
+  pendingIncidents?: number;
+  range?: DashboardRangeMeta;
   [key: string]: unknown;
 }
 

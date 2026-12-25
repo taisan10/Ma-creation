@@ -2,7 +2,7 @@
 
 import { useState, useMemo } from "react";
 import Link from "next/link";
-import { format } from "date-fns";
+import { format, isValid, parseISO, subDays, subMonths, subYears } from "date-fns";
 import type { DateRange } from "react-day-picker";
 import {
   Users,
@@ -31,8 +31,11 @@ import {
   YAxis,
 } from "recharts";
 
-import { useAdminDashboard } from "@/hooks/queries/use-admin-dashboard";
-import { formatINR } from "@/lib/utils";
+import {
+  useAdminDashboard,
+  type DashboardFilterParams,
+} from "@/hooks/queries/use-admin-dashboard";
+import { formatINR, formatSafeDate } from "@/lib/utils";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -74,79 +77,6 @@ const TIME_PRESET_OPTIONS: { key: TimePreset; label: string }[] = [
   { key: "1y", label: "1 Year" },
 ];
 
-// Fallback baseline dataset
-const presetsData = {
-  revenue: {
-    "30d": [
-      { month: "Week 1", revenue: 9800 },
-      { month: "Week 2", revenue: 14500 },
-      { month: "Week 3", revenue: 18200 },
-      { month: "Week 4", revenue: 22100 },
-    ],
-    "6m": [
-      { month: "Jun", revenue: 18500 },
-      { month: "Jul", revenue: 24200 },
-      { month: "Aug", revenue: 38900 },
-      { month: "Sep", revenue: 31000 },
-      { month: "Oct", revenue: 47500 },
-      { month: "Nov", revenue: 59000 },
-    ],
-    "1y": [
-      { month: "Jan", revenue: 12000 },
-      { month: "Feb", revenue: 15400 },
-      { month: "Mar", revenue: 18900 },
-      { month: "Apr", revenue: 22800 },
-      { month: "May", revenue: 27500 },
-      { month: "Jun", revenue: 32400 },
-      { month: "Jul", revenue: 28900 },
-      { month: "Aug", revenue: 38900 },
-      { month: "Sep", revenue: 34500 },
-      { month: "Oct", revenue: 47500 },
-      { month: "Nov", revenue: 59000 },
-      { month: "Dec", revenue: 68400 },
-    ],
-  },
-  users: {
-    "30d": [
-      { month: "Week 1", newUsers: 16 },
-      { month: "Week 2", newUsers: 24 },
-      { month: "Week 3", newUsers: 31 },
-      { month: "Week 4", newUsers: 38 },
-    ],
-    "6m": [
-      { month: "Jun", newUsers: 24 },
-      { month: "Jul", newUsers: 36 },
-      { month: "Aug", newUsers: 52 },
-      { month: "Sep", newUsers: 48 },
-      { month: "Oct", newUsers: 68 },
-      { month: "Nov", newUsers: 92 },
-    ],
-    "1y": [
-      { month: "Jan", newUsers: 18 },
-      { month: "Feb", newUsers: 23 },
-      { month: "Mar", newUsers: 29 },
-      { month: "Apr", newUsers: 34 },
-      { month: "May", newUsers: 40 },
-      { month: "Jun", newUsers: 46 },
-      { month: "Jul", newUsers: 42 },
-      { month: "Aug", newUsers: 55 },
-      { month: "Sep", newUsers: 50 },
-      { month: "Oct", newUsers: 68 },
-      { month: "Nov", newUsers: 92 },
-      { month: "Dec", newUsers: 108 },
-    ],
-  },
-};
-
-// Recent transactions sample
-const recentTransactions = [
-  { id: "TXN-8941", student: "Rajesh Kumar", plan: "GeM Masterclass LMS", amount: 2499, status: "paid", date: "Today, 14:20" },
-  { id: "TXN-8940", student: "Amit Verma", plan: "Seller Registration Kit", amount: 1499, status: "paid", date: "Today, 11:45" },
-  { id: "TXN-8939", student: "Sunita Sharma", plan: "Tender Bidding Consultancy", amount: 4999, status: "paid", date: "Yesterday" },
-  { id: "TXN-8938", student: "Vikas Patel", plan: "GeM Complete Handbook", amount: 499, status: "created", date: "20 Nov" },
-  { id: "TXN-8937", student: "Manoj Singh", plan: "Annual Enterprise Plan", amount: 9999, status: "paid", date: "19 Nov" },
-];
-
 // Quick actions list
 const quickActions = [
   {
@@ -179,40 +109,103 @@ function formatRangeLabel(range?: DateRange): string {
   return `${format(range.from, "LLL dd")} - ${format(range.to, "LLL dd")}`;
 }
 
-// Senior DRY Helper: Generate interpolated data points for custom date range
-function generateCustomPoints<T>(
-  range: DateRange | undefined,
-  fallback: T[],
-  calc: (dateStr: string, idx: number, total: number) => T
-): T[] {
-  if (!range?.from) return fallback;
-  const start = range.from;
-  const end = range.to || range.from;
-  const diffDays = Math.max(1, Math.round((end.getTime() - start.getTime()) / 86400000));
-  const count = Math.min(6, Math.max(3, diffDays));
-  const points: T[] = [];
-
-  for (let i = 0; i < count; i++) {
-    const d = new Date(start.getTime() + (i / Math.max(1, count - 1)) * (end.getTime() - start.getTime()));
-    points.push(calc(format(d, diffDays <= 31 ? "MMM dd" : "MMM yyyy"), i, count));
+// Helper: Convert UI preset / custom range into backend YYYY-MM-DD params
+function getPresetFilterParams(
+  preset: TimePreset,
+  customRange?: DateRange
+): DashboardFilterParams {
+  const today = new Date();
+  if (preset === "custom") {
+    if (!customRange?.from || !customRange?.to) return {};
+    return {
+      from: format(customRange.from, "yyyy-MM-dd"),
+      to: format(customRange.to, "yyyy-MM-dd"),
+    };
   }
-  return points;
+  const start =
+    preset === "30d"
+      ? subDays(today, 29)
+      : preset === "1y"
+        ? subYears(today, 1)
+        : subMonths(today, 6);
+  return {
+    from: format(start, "yyyy-MM-dd"),
+    to: format(today, "yyyy-MM-dd"),
+  };
 }
 
-// Senior DRY Component: Reusable Time Range Filter
+// Helper: Format backend bucket key ("YYYY-MM" or "YYYY-MM-DD") for chart axes & tooltips
+function formatBucketLabel(value: string, bucket?: "day" | "month"): string {
+  if (!value) return "";
+  const isDay = bucket === "day" || value.length === 10;
+  const parsed = parseISO(isDay ? value : `${value}-01`);
+  if (!isValid(parsed)) return value;
+  return format(parsed, isDay ? "dd MMM" : "MMM yy");
+}
+
+function ChartEmptyState({ message }: { message: string }) {
+  return (
+    <div className="flex h-[260px] w-full items-center justify-center rounded-lg border border-dashed border-border bg-muted/20 px-4 text-center">
+      <p className="text-sm text-muted-foreground">{message}</p>
+    </div>
+  );
+}
+
+// Reusable hook: Keeps active preset, applied custom range, and query params strictly in sync
+function useChartTimeFilter(initialPreset: TimePreset = "6m") {
+  const [preset, setPreset] = useState<TimePreset>(initialPreset);
+  const [customRange, setCustomRange] = useState<DateRange | undefined>();
+  const [appliedFilter, setAppliedFilter] = useState<DashboardFilterParams>(() =>
+    getPresetFilterParams(initialPreset)
+  );
+
+  const onPresetChange = (next: Exclude<TimePreset, "custom">) => {
+    setPreset(next);
+    setCustomRange(undefined);
+    setAppliedFilter(getPresetFilterParams(next));
+  };
+
+  const onApplyCustomRange = (range: DateRange) => {
+    if (!range.from || !range.to) return;
+    setPreset("custom");
+    setCustomRange(range);
+    setAppliedFilter(getPresetFilterParams("custom", range));
+  };
+
+  return {
+    preset,
+    customRange,
+    appliedFilter,
+    onPresetChange,
+    onApplyCustomRange,
+  };
+}
+
+// Senior DRY Component: Reusable Time Range Filter (exact segmented pill UI)
 interface TimeRangeFilterProps {
   preset: TimePreset;
-  onPresetChange: (p: TimePreset) => void;
+  onPresetChange: (p: Exclude<TimePreset, "custom">) => void;
   customRange?: DateRange;
-  onCustomRangeChange: (r?: DateRange) => void;
+  onApplyCustomRange: (r: DateRange) => void;
 }
 
 function TimeRangeFilter({
   preset,
   onPresetChange,
   customRange,
-  onCustomRangeChange,
+  onApplyCustomRange,
 }: TimeRangeFilterProps) {
+  const [open, setOpen] = useState(false);
+  const [draftRange, setDraftRange] = useState<DateRange | undefined>();
+
+  const handleOpenChange = (nextOpen: boolean) => {
+    setOpen(nextOpen);
+    // Seed draft when opening; discard incomplete picks when closing
+    setDraftRange(nextOpen ? customRange : undefined);
+  };
+
+  const awaitingEndDate = Boolean(draftRange?.from && !draftRange?.to);
+
   return (
     <div className="flex flex-wrap items-center gap-1.5 self-start sm:self-auto">
       <div className="inline-flex rounded-lg border bg-muted/40 p-0.5 text-xs">
@@ -222,21 +215,20 @@ function TimeRangeFilter({
             variant={preset === opt.key ? "default" : "ghost"}
             size="sm"
             className="h-7 px-2.5 text-xs rounded-md"
-            onClick={() => onPresetChange(opt.key)}
+            onClick={() => onPresetChange(opt.key as Exclude<TimePreset, "custom">)}
           >
             {opt.label}
           </Button>
         ))}
       </div>
 
-      <Popover>
+      <Popover open={open} onOpenChange={handleOpenChange}>
         <PopoverTrigger
           render={
             <Button
               variant={preset === "custom" ? "default" : "outline"}
               size="sm"
               className="h-7 px-2.5 text-xs gap-1.5"
-              onClick={() => onPresetChange("custom")}
             >
               <CalendarIcon className="h-3.5 w-3.5" />
               {formatRangeLabel(customRange)}
@@ -246,14 +238,22 @@ function TimeRangeFilter({
         <PopoverContent className="w-auto p-0" align="end">
           <Calendar
             mode="range"
-            defaultMonth={customRange?.from}
-            selected={customRange}
+            defaultMonth={draftRange?.from ?? customRange?.from}
+            selected={draftRange}
+            disabled={{ after: new Date() }}
             onSelect={(range) => {
-              onCustomRangeChange(range);
-              if (range?.from) onPresetChange("custom");
+              setDraftRange(range);
+              if (range?.from && range?.to) {
+                onApplyCustomRange(range);
+              }
             }}
             numberOfMonths={1}
           />
+          <p className="border-t border-border px-3 py-2 text-[11px] text-muted-foreground">
+            {awaitingEndDate
+              ? "Select an end date to apply range."
+              : "Pick start and end date (max 2 years)."}
+          </p>
         </PopoverContent>
       </Popover>
     </div>
@@ -261,54 +261,83 @@ function TimeRangeFilter({
 }
 
 export default function AdminDashboardPage() {
-  const { data, isLoading, error, refetch, isFetching } = useAdminDashboard();
+  // Independent per-chart filters; identical initial "6m" keys share 1 network call via TanStack Query
+  const paymentFilter = useChartTimeFilter("6m");
+  const userFilter = useChartTimeFilter("6m");
+
+  const revenueQuery = useAdminDashboard(paymentFilter.appliedFilter);
+  const userQuery = useAdminDashboard(userFilter.appliedFilter);
+
+  const data = revenueQuery.data;
+  const isLoading = revenueQuery.isLoading;
+  const error = revenueQuery.error;
+  const isFetching = revenueQuery.isFetching || userQuery.isFetching;
+
+  const handleRefresh = () => {
+    void revenueQuery.refetch();
+    // Avoid double-fetching when both charts are on the exact same filter range
+    if (
+      userFilter.appliedFilter.from !== paymentFilter.appliedFilter.from ||
+      userFilter.appliedFilter.to !== paymentFilter.appliedFilter.to
+    ) {
+      void userQuery.refetch();
+    }
+  };
 
   const stats = useMemo(() => data?.stats || {}, [data?.stats]);
+  const revenueBucket = revenueQuery.data?.stats?.range?.bucket;
+  const userBucket = userQuery.data?.stats?.range?.bucket;
 
-  // Clean time preset states
-  const [paymentPreset, setPaymentPreset] = useState<TimePreset>("6m");
-  const [paymentRange, setPaymentRange] = useState<DateRange | undefined>();
+  // Memoized real revenue dataset from backend aggregation
+  const activeRevenueData = useMemo(
+    () =>
+      (revenueQuery.data?.stats?.revenueTrend ?? []).map((pt) => ({
+        ...pt,
+        label: formatBucketLabel(pt.month, revenueBucket),
+      })),
+    [revenueQuery.data?.stats?.revenueTrend, revenueBucket]
+  );
 
-  const [userPreset, setUserPreset] = useState<TimePreset>("6m");
-  const [userRange, setUserRange] = useState<DateRange | undefined>();
+  // Memoized real verified user growth dataset from backend aggregation
+  const activeUserData = useMemo(
+    () =>
+      (userQuery.data?.stats?.userGrowth ?? []).map((pt) => ({
+        ...pt,
+        label: formatBucketLabel(pt.month, userBucket),
+      })),
+    [userQuery.data?.stats?.userGrowth, userBucket]
+  );
 
-  // Memoized revenue dataset calculation
-  const activeRevenueData = useMemo(() => {
-    if (paymentPreset === "30d") return presetsData.revenue["30d"];
-    if (paymentPreset === "1y") return presetsData.revenue["1y"];
-    if (paymentPreset === "custom") {
-      return generateCustomPoints(paymentRange, presetsData.revenue["6m"], (month, i, total) => ({
-        month,
-        revenue: Math.round(14000 + (i + 1) * (38000 / total)),
-      }));
+  const recentTransactions = stats.recentTransactions ?? [];
+
+  // Real DRM security shield summary (never fakes "0 Locks" when backend hasn't sent counts)
+  const drmShield = useMemo(() => {
+    const hasLocked = typeof stats.lockedUsers === "number";
+    const hasPending = typeof stats.pendingIncidents === "number";
+    if (!hasLocked && !hasPending) {
+      return { label: "DRM Shield: —", dotClass: "bg-muted-foreground" };
     }
-    return stats.revenueTrend && stats.revenueTrend.length > 0
-      ? stats.revenueTrend
-      : presetsData.revenue["6m"];
-  }, [paymentPreset, paymentRange, stats.revenueTrend]);
-
-  // Memoized user growth dataset calculation
-  const activeUserData = useMemo(() => {
-    if (userPreset === "30d") return presetsData.users["30d"];
-    if (userPreset === "1y") return presetsData.users["1y"];
-    if (userPreset === "custom") {
-      return generateCustomPoints(userRange, presetsData.users["6m"], (month, i, total) => ({
-        month,
-        newUsers: Math.round(18 + (i + 1) * (70 / total)),
-      }));
+    const locks = stats.lockedUsers ?? 0;
+    const pending = stats.pendingIncidents ?? 0;
+    if (locks > 0 || pending > 0) {
+      const parts: string[] = [];
+      if (locks > 0) parts.push(`${locks} Lock${locks === 1 ? "" : "s"}`);
+      if (pending > 0) parts.push(`${pending} Review`);
+      return {
+        label: `DRM Shield: ${parts.join(" · ")}`,
+        dotClass: locks > 0 ? "bg-destructive" : "bg-amber-500",
+      };
     }
-    return stats.userGrowth && stats.userGrowth.length > 0
-      ? stats.userGrowth
-      : presetsData.users["6m"];
-  }, [userPreset, userRange, stats.userGrowth]);
+    return { label: "DRM Shield: Active (0 Locks)", dotClass: "bg-emerald-500" };
+  }, [stats.lockedUsers, stats.pendingIncidents]);
 
-  // Primary business metrics
+  // Primary business metrics (honest live counts — no fabricated trend percentages)
   const primaryCards = useMemo(
     () => [
-      { title: "Registered Users", value: stats.users ?? 0, icon: Users, desc: "Customers & Admins", trend: "+12.4%", href: "/admin/users" },
-      { title: "Total Payments", value: stats.payments ?? 0, icon: CreditCard, desc: "Razorpay transactions", trend: "+8.1%", href: "/admin/payments" },
-      { title: "Demo Leads", value: stats.leads ?? 0, icon: Inbox, desc: "Website inquiries", trend: "+5.3%", href: "/admin/leads" },
-      { title: "GeM Books", value: stats.books ?? 0, icon: BookOpen, desc: "Published guides", trend: "Active", href: "/admin/books" },
+      { title: "Registered Users", value: stats.users ?? 0, icon: Users, desc: "Customers & Admins", href: "/admin/users" },
+      { title: "Total Payments", value: stats.payments ?? 0, icon: CreditCard, desc: "Razorpay transactions", href: "/admin/payments" },
+      { title: "Demo Leads", value: stats.leads ?? 0, icon: Inbox, desc: "Website inquiries", href: "/admin/leads" },
+      { title: "GeM Books", value: stats.books ?? 0, icon: BookOpen, desc: "Published guides", href: "/admin/books" },
     ],
     [stats.users, stats.payments, stats.leads, stats.books]
   );
@@ -335,17 +364,19 @@ export default function AdminDashboardPage() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
-          <Badge
-            variant="outline"
-            className="gap-1.5 px-2.5 py-1 text-xs border-border bg-transparent text-foreground/80 font-normal"
-          >
-            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-            DRM Shield: Active (0 Locks)
-          </Badge>
+          <Link href="/admin/security">
+            <Badge
+              variant="outline"
+              className="gap-1.5 px-2.5 py-1 text-xs border-border bg-transparent text-foreground/80 font-normal hover:bg-muted/50 transition-colors cursor-pointer"
+            >
+              <span className={`h-1.5 w-1.5 rounded-full ${drmShield.dotClass}`} />
+              {drmShield.label}
+            </Badge>
+          </Link>
           <Button
             variant="outline"
             size="sm"
-            onClick={() => refetch()}
+            onClick={handleRefresh}
             disabled={isFetching}
           >
             <RefreshCw className={`h-4 w-4 mr-2 ${isFetching ? "animate-spin" : ""}`} />
@@ -371,7 +402,7 @@ export default function AdminDashboardPage() {
           <Button
             variant="outline"
             size="sm"
-            onClick={() => refetch()}
+            onClick={handleRefresh}
             disabled={isFetching}
             className="h-8 text-xs gap-1.5 border-destructive/30 hover:bg-destructive/10 shrink-0 self-start sm:self-auto"
           >
@@ -396,13 +427,7 @@ export default function AdminDashboardPage() {
                   <item.icon className="h-4 w-4 text-muted-foreground" />
                 </CardHeader>
                 <CardContent>
-                  <div className="flex items-center justify-between">
-                    <div className="text-2xl font-bold">{item.value}</div>
-                    <Badge variant="outline" className="text-[11px] font-normal gap-1 border-border bg-transparent text-foreground/80">
-                      <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                      {item.trend}
-                    </Badge>
-                  </div>
+                  <div className="text-2xl font-bold">{item.value}</div>
                   <div className="flex items-center justify-between mt-2">
                     <p className="text-xs text-muted-foreground">{item.desc}</p>
                     <Link
@@ -447,19 +472,31 @@ export default function AdminDashboardPage() {
               Revenue & Payments Trajectory
             </CardTitle>
             <p className="text-xs text-muted-foreground mt-0.5">
-              Monthly collection from Razorpay transactions and plan subscriptions
+              {revenueBucket === "day" ? "Daily" : "Monthly"} paid collection from Razorpay transactions and plan subscriptions
             </p>
           </div>
           <TimeRangeFilter
-            preset={paymentPreset}
-            onPresetChange={setPaymentPreset}
-            customRange={paymentRange}
-            onCustomRangeChange={setPaymentRange}
+            preset={paymentFilter.preset}
+            onPresetChange={paymentFilter.onPresetChange}
+            customRange={paymentFilter.customRange}
+            onApplyCustomRange={paymentFilter.onApplyCustomRange}
           />
         </CardHeader>
-        <CardContent className="px-2 sm:px-6">
-          {isLoading ? (
+        <CardContent
+          className={`px-2 sm:px-6 transition-opacity ${revenueQuery.isFetching && !revenueQuery.isLoading ? "opacity-60" : ""}`}
+        >
+          {revenueQuery.isLoading ? (
             <Skeleton className="h-[260px] w-full rounded-lg" />
+          ) : revenueQuery.error ? (
+            <ChartEmptyState
+              message={
+                revenueQuery.error instanceof Error
+                  ? revenueQuery.error.message
+                  : "Could not load revenue data for this range."
+              }
+            />
+          ) : activeRevenueData.length === 0 ? (
+            <ChartEmptyState message="No paid transactions in this date range." />
           ) : (
             <ChartContainer
               config={paymentChartConfig}
@@ -476,7 +513,7 @@ export default function AdminDashboardPage() {
                   </linearGradient>
                 </defs>
                 <CartesianGrid vertical={false} strokeDasharray="3 3" />
-                <XAxis dataKey="month" tickLine={false} axisLine={false} tickMargin={8} />
+                <XAxis dataKey="label" tickLine={false} axisLine={false} tickMargin={8} />
                 <YAxis
                   tickLine={false}
                   axisLine={false}
@@ -506,19 +543,31 @@ export default function AdminDashboardPage() {
               Student & User Growth
             </CardTitle>
             <p className="text-xs text-muted-foreground mt-0.5">
-              Monthly new student registrations & portal accounts
+              {userBucket === "day" ? "Daily" : "Monthly"} verified student registrations & portal accounts
             </p>
           </div>
           <TimeRangeFilter
-            preset={userPreset}
-            onPresetChange={setUserPreset}
-            customRange={userRange}
-            onCustomRangeChange={setUserRange}
+            preset={userFilter.preset}
+            onPresetChange={userFilter.onPresetChange}
+            customRange={userFilter.customRange}
+            onApplyCustomRange={userFilter.onApplyCustomRange}
           />
         </CardHeader>
-        <CardContent className="px-2 sm:px-6">
-          {isLoading ? (
+        <CardContent
+          className={`px-2 sm:px-6 transition-opacity ${userQuery.isFetching && !userQuery.isLoading ? "opacity-60" : ""}`}
+        >
+          {userQuery.isLoading ? (
             <Skeleton className="h-[260px] w-full rounded-lg" />
+          ) : userQuery.error ? (
+            <ChartEmptyState
+              message={
+                userQuery.error instanceof Error
+                  ? userQuery.error.message
+                  : "Could not load user growth data for this range."
+              }
+            />
+          ) : activeUserData.length === 0 ? (
+            <ChartEmptyState message="No verified user signups in this date range." />
           ) : (
             <ChartContainer
               config={userChartConfig}
@@ -529,7 +578,7 @@ export default function AdminDashboardPage() {
                 margin={{ left: 12, right: 12, top: 12, bottom: 12 }}
               >
                 <CartesianGrid vertical={false} strokeDasharray="3 3" />
-                <XAxis dataKey="month" tickLine={false} axisLine={false} tickMargin={8} />
+                <XAxis dataKey="label" tickLine={false} axisLine={false} tickMargin={8} />
                 <YAxis tickLine={false} axisLine={false} tickMargin={8} allowDecimals={false} />
                 <ChartTooltip
                   cursor={{ fill: "var(--color-muted)", opacity: 0.25 }}
@@ -576,17 +625,44 @@ export default function AdminDashboardPage() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {recentTransactions.map((tx) => (
-                  <TableRow key={tx.id}>
-                    <TableCell className="font-medium text-xs">{tx.student}</TableCell>
-                    <TableCell className="text-xs text-muted-foreground">{tx.plan}</TableCell>
-                    <TableCell className="text-xs font-semibold">{formatINR(tx.amount)}</TableCell>
-                    <TableCell>
-                      <StatusBadge status={tx.status} />
+                {isLoading ? (
+                  Array.from({ length: 5 }).map((_, i) => (
+                    <TableRow key={i}>
+                      <TableCell colSpan={5}>
+                        <Skeleton className="h-6 w-full rounded" />
+                      </TableCell>
+                    </TableRow>
+                  ))
+                ) : recentTransactions.length === 0 ? (
+                  <TableRow>
+                    <TableCell
+                      colSpan={5}
+                      className="h-24 text-center text-xs text-muted-foreground"
+                    >
+                      No recent transactions found.
                     </TableCell>
-                    <TableCell className="text-right text-xs text-muted-foreground">{tx.date}</TableCell>
                   </TableRow>
-                ))}
+                ) : (
+                  recentTransactions.map((tx) => (
+                    <TableRow key={tx._id}>
+                      <TableCell className="font-medium text-xs">
+                        {tx.user?.name || tx.name || "Unknown Student"}
+                      </TableCell>
+                      <TableCell className="text-xs text-muted-foreground">
+                        {tx.plan?.name || "—"}
+                      </TableCell>
+                      <TableCell className="text-xs font-semibold">
+                        {formatINR(tx.amount)}
+                      </TableCell>
+                      <TableCell>
+                        <StatusBadge status={tx.status} />
+                      </TableCell>
+                      <TableCell className="text-right text-xs text-muted-foreground">
+                        {formatSafeDate(tx.createdAt, "dd MMM, HH:mm")}
+                      </TableCell>
+                    </TableRow>
+                  ))
+                )}
               </TableBody>
             </Table>
           </CardContent>

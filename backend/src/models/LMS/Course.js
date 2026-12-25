@@ -29,5 +29,8 @@ const schema = new mongoose.Schema(
 );
 
 schema.index({ plan: 1, active: 1 });
-
+schema.index(
+  { category: 1, plan: 1, title: 1 },
+  { unique: true, collation: { locale: "en", strength: 2 } },
+);
 export default mongoose.model("Course", schema);

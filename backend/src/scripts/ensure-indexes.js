@@ -33,7 +33,24 @@ async function ensureHighConcurrencyIndexes() {
     }
   )
 
+  await Payment.collection.createIndex(
+    { createdAt: 1, amount: 1 },
+    {
+      name: 'idx_payment_paid_stats',
+      partialFilterExpression: { status: 'paid' },
+      background: true,
+    },
+  )
 
+
+  await User.collection.createIndex(
+    { createdAt: 1 },
+    {
+      name: 'idx_user_verified_created_at',
+      partialFilterExpression: { isEmailVerified: true },
+      background: true,
+    },
+  )
 
 
   

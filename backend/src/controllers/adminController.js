@@ -1,7 +1,7 @@
 import { AdminService } from '../services/admin.service.js'
 
 export async function dashboard(req, res) {
-  const stats = await AdminService.getDashboardStats()
+  const stats = await AdminService.getDashboardStats(req.query)
   res.json({ success: true, stats })
 }
 

@@ -175,11 +175,42 @@ export class CourseService {
 
   // ---------------- Course operations ----------------
 
-   static async createCourse(rawData) {
+    static async createCourse(rawData) {
     const data = pickAllowed(rawData, ALLOWED_FIELDS.course);
     await assertCourseRefsExist(data);
-    return await Course.create(data);
+    try {
+      return await Course.create(data);
+    } catch (err) {
+      throwIfDuplicateKey(
+        err,
+        "A course with this title already exists in this category and plan",
+        "DUPLICATE_COURSE",
+      );
+    }
   }
+
+  static async updateCourse(courseId, rawData) {
+    const data = pickUpdatePayload(rawData, ALLOWED_FIELDS.course);
+    await assertCourseRefsExist(data);
+    try {
+      const course = await Course.findByIdAndUpdate(
+        courseId,
+        { $set: data },
+        { new: true, runValidators: true },
+      )
+        .populate("category", "name slug")
+        .populate("plan", "name price")
+        .lean();
+      return assertFound(course, "Course");
+    } catch (err) {
+      throwIfDuplicateKey(
+        err,
+        "A course with this title already exists in this category and plan",
+        "DUPLICATE_COURSE",
+      );
+    }
+  }
+
 
     static async listCoursesAdmin(limit = DEFAULT_ADMIN_LIMIT) {
     return await Course.find()
@@ -191,25 +222,6 @@ export class CourseService {
   }
 
 
- static async updateCourse(courseId, rawData) {
-    const data = pickUpdatePayload(rawData, ALLOWED_FIELDS.course);
-    await assertCourseRefsExist(data);
-
-    const course = await Course.findByIdAndUpdate(
-      courseId,
-      { $set: data },
-      { new: true, runValidators: true },
-    )
-      .populate("category", "name slug")
-      .populate("plan", "name price")
-      .lean();
-    return assertFound(course, "Course");
-  }
-
-
-  
- 
-  
   static async deleteCourse(courseId) {
     const course = await Course.findByIdAndDelete(courseId)
       .select("_id")

@@ -7,6 +7,7 @@ export type KnownStatus =
   | "refunded"
   | "created"
   | "failed"
+  | "refund_failed"
   | "pending_review"
   | "processing"
   | "approved"
@@ -41,6 +42,10 @@ const STATUS_CONFIGS: Record<KnownStatus, StatusConfig> = {
   },
   failed: {
     label: "Failed",
+    dotClass: "bg-destructive",
+  },
+  refund_failed: {
+    label: "Refund Failed",
     dotClass: "bg-destructive",
   },
   pending_review: {

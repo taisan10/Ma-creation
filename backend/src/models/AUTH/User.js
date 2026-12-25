@@ -52,7 +52,8 @@ const schema = new mongoose.Schema(
   },
   { timestamps: true },
 );
-  schema.index(
+ 
+   schema.index(
   { unverifiedExpiresAt: 1 },
   {
     name: 'idx_user_unverified_ttl',
