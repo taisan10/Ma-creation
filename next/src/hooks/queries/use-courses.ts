@@ -31,7 +31,7 @@ export interface CourseItem {
   plan: PlanItem | string;
   active: boolean;
   order?: number;
-  thumbnailUrl?: string;
+  thumbnailUrl?: string | null;
   createdAt: string;
   updatedAt?: string;
 }
@@ -43,7 +43,7 @@ export interface VideoItem {
   description?: string;
   order: number;
   durationSeconds: number;
-  thumbnailUrl?: string;
+  thumbnailUrl?: string | null;
   status: "PENDING" | "UPLOADING" | "QUEUED" | "PROCESSING" | "READY" | "FAILED";
   processingProgress: number;
   errorMessage?: string | null;
@@ -182,7 +182,6 @@ export function useCourseMutations() {
         description: string;
         category: string;
         plan: string;
-        thumbnailUrl: string;
         order: number;
         active: boolean;
       }>;
@@ -406,9 +405,54 @@ export function useCourseMutations() {
     },
   });
 
+  const uploadCourseThumbnail = useMutation({
+    mutationFn: async ({ courseId, file }: { courseId: string; file: File }) => {
+      const formData = new FormData();
+      formData.append("thumbnail", file, file.name);
+      return await api<{ success: boolean; course: CourseItem }>(
+        `/admin/lms/courses/${courseId}/thumbnail`,
+        {
+          method: "POST",
+          body: formData,
+        },
+      );
+    },
+    onSuccess: (res, variables) => {
+      queryClient.setQueryData<CourseItem[]>(adminKeys.courses(), (old) =>
+        old ? old.map((c) => (c._id === variables.courseId ? res.course : c)) : old,
+      );
+      toast.success("Course thumbnail updated");
+    },
+    onError: (err: Error) => {
+      toast.error(err.message || "Failed to upload course thumbnail");
+    },
+  });
+
+  const deleteCourseThumbnail = useMutation({
+    mutationFn: async (courseId: string) => {
+      return await api<{ success: boolean; course: CourseItem }>(
+        `/admin/lms/courses/${courseId}/thumbnail`,
+        {
+          method: "DELETE",
+        },
+      );
+    },
+    onSuccess: (res, courseId) => {
+      queryClient.setQueryData<CourseItem[]>(adminKeys.courses(), (old) =>
+        old ? old.map((c) => (c._id === courseId ? res.course : c)) : old,
+      );
+      toast.success("Course thumbnail removed");
+    },
+    onError: (err: Error) => {
+      toast.error(err.message || "Failed to remove course thumbnail");
+    },
+  });
+
   return {
     createCourse,
     updateCourse,
+    uploadCourseThumbnail,
+    deleteCourseThumbnail,
     reorderVideos,
     deleteCourse,
     createCategory,

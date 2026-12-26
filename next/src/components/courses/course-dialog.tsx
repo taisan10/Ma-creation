@@ -1,7 +1,7 @@
 "use client";
 
-import { useState } from "react";
-import { Plus, Loader2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Plus, Loader2, Upload, Trash2 } from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -21,6 +21,12 @@ import {
   type CourseItem,
   type PlanItem,
 } from "@/hooks/queries/use-courses";
+import { CourseThumbnail } from "@/components/courses/course-thumbnail";
+import {
+  compressThumbnail,
+  formatFileSize,
+  type CompressedThumbnail,
+} from "@/lib/image-compression";
 import { toast } from "sonner";
 
 interface CourseDialogProps {
@@ -68,7 +74,13 @@ function CourseForm({
   const isEdit = Boolean(course);
   const { data: categories = [], isLoading: loadingCats } = useCategories();
   const { data: plans = [], isLoading: loadingPlans } = useCatalogPlans();
-  const { createCourse, updateCourse, createCategory } = useCourseMutations();
+  const {
+    createCourse,
+    updateCourse,
+    uploadCourseThumbnail,
+    deleteCourseThumbnail,
+    createCategory,
+  } = useCourseMutations();
 
   const initialCategoryId = course
     ? typeof course.category === "object"
@@ -87,12 +99,61 @@ function CourseForm({
   const [planId, setPlanId] = useState(initialPlanId);
   const [isActive, setIsActive] = useState(course ? Boolean(course.active) : true);
 
+  // Thumbnail state (browser-compressed WebP before upload)
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [pendingThumb, setPendingThumb] = useState<CompressedThumbnail | null>(null);
+  const [thumbPreviewUrl, setThumbPreviewUrl] = useState<string | null>(null);
+  const [removeExistingThumb, setRemoveExistingThumb] = useState(false);
+  const [isCompressing, setIsCompressing] = useState(false);
+
+  useEffect(() => {
+    return () => {
+      if (thumbPreviewUrl) {
+        URL.revokeObjectURL(thumbPreviewUrl);
+      }
+    };
+  }, [thumbPreviewUrl]);
+
   // Quick inline category creator
   const [showAddCat, setShowAddCat] = useState(false);
   const [newCatName, setNewCatName] = useState("");
   const [newCatDesc, setNewCatDesc] = useState("");
 
-  const isSaving = createCourse.isPending || updateCourse.isPending;
+  const isSaving =
+    createCourse.isPending ||
+    updateCourse.isPending ||
+    uploadCourseThumbnail.isPending ||
+    deleteCourseThumbnail.isPending;
+
+  const displayedThumbUrl =
+    thumbPreviewUrl ?? (!removeExistingThumb ? course?.thumbnailUrl ?? null : null);
+
+  const handleSelectThumbnail = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const rawFile = e.target.files?.[0];
+    e.target.value = "";
+    if (!rawFile) return;
+
+    setIsCompressing(true);
+    try {
+      const result = await compressThumbnail(rawFile);
+      const nextPreview = URL.createObjectURL(result.file);
+      setPendingThumb(result);
+      setThumbPreviewUrl(nextPreview);
+      setRemoveExistingThumb(false);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to process thumbnail image");
+    } finally {
+      setIsCompressing(false);
+    }
+  };
+
+  const handleRemoveThumbnail = () => {
+    setPendingThumb(null);
+    setThumbPreviewUrl(null);
+    if (course?.thumbnailUrl) {
+      setRemoveExistingThumb(true);
+    }
+  };
 
   const handleCreateCategory = async () => {
     if (!newCatName.trim()) {
@@ -150,14 +211,32 @@ function CourseForm({
             active: isActive,
           },
         });
+        if (pendingThumb) {
+          await uploadCourseThumbnail.mutateAsync({
+            courseId: course._id,
+            file: pendingThumb.file,
+          });
+        } else if (removeExistingThumb && course.thumbnailUrl) {
+          await deleteCourseThumbnail.mutateAsync(course._id);
+        }
       } else {
-        await createCourse.mutateAsync({
+        const res = await createCourse.mutateAsync({
           title: title.trim(),
           description: description.trim() || undefined,
           category: categoryId,
           plan: planId,
           active: isActive,
         });
+        if (pendingThumb && res.course?._id) {
+          try {
+            await uploadCourseThumbnail.mutateAsync({
+              courseId: res.course._id,
+              file: pendingThumb.file,
+            });
+          } catch {
+            toast.warning("Course was created, but thumbnail upload failed. You can upload it from Edit.");
+          }
+        }
       }
       onClose();
     } catch {
@@ -288,6 +367,70 @@ function CourseForm({
         </p>
       </div>
 
+      {/* Thumbnail Upload (16:9, browser-compressed WebP) */}
+      <div className="space-y-1.5">
+        <Label className="text-xs font-medium">
+          Course Thumbnail <span className="text-muted-foreground text-[11px]">(Optional · 16:9)</span>
+        </Label>
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="image/jpeg,image/png,image/webp"
+          onChange={handleSelectThumbnail}
+          className="hidden"
+        />
+        <div className="flex items-center gap-3 rounded-lg border border-border/80 bg-muted/20 p-2.5">
+          <CourseThumbnail
+            src={displayedThumbUrl}
+            alt={title || "Course thumbnail"}
+            className="h-14 w-24 rounded-md"
+            iconClassName="h-4 w-4"
+          />
+          <div className="flex-1 min-w-0 space-y-1.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-7 text-xs gap-1.5"
+                onClick={() => fileInputRef.current?.click()}
+                disabled={isCompressing || isSaving}
+              >
+                {isCompressing ? (
+                  <>
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                    Optimizing…
+                  </>
+                ) : (
+                  <>
+                    <Upload className="h-3 w-3" />
+                    {displayedThumbUrl ? "Change image" : "Upload image"}
+                  </>
+                )}
+              </Button>
+              {displayedThumbUrl && !isCompressing && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  className="h-7 text-xs gap-1 text-muted-foreground hover:text-destructive px-2"
+                  onClick={handleRemoveThumbnail}
+                  disabled={isSaving}
+                >
+                  <Trash2 className="h-3 w-3" />
+                  Remove
+                </Button>
+              )}
+            </div>
+            <p className="text-[11px] text-muted-foreground truncate">
+              {pendingThumb
+                ? `Ready: ${formatFileSize(pendingThumb.originalBytes)} → ${formatFileSize(pendingThumb.compressedBytes)} (${pendingThumb.width}×${pendingThumb.height})`
+                : "JPEG, PNG, or WebP. Auto-resized & compressed to < 2 MB."}
+            </p>
+          </div>
+        </div>
+      </div>
+
       {/* Active Status Checkbox */}
       <div className="flex items-center gap-2 pt-1">
         <input
@@ -317,7 +460,7 @@ function CourseForm({
         <Button
           type="submit"
           className="h-9 text-xs font-medium"
-          disabled={isSaving || loadingCats || loadingPlans}
+          disabled={isSaving || isCompressing || loadingCats || loadingPlans}
         >
           {isSaving ? (
             <>

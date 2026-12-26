@@ -14,10 +14,17 @@ export async function listTickets(req, res) {
   res.json({ success: true, tickets })
 }
 
+export async function getRefundContext(req, res) {
+  const context = await RefundService.getRefundContext(req.params.id);
+  res.json({ success: true, context });
+}
+
+
 export async function approveRefund(req, res) {
   const result = await RefundService.approveRefund({
     ticketId: req.params.id,
     adminNotes: req.body.adminNotes,
+    resolutionMessage: req.body.resolutionMessage,
   })
   res.json({ success: true, ...result })
 }
@@ -26,6 +33,7 @@ export async function rejectRefund(req, res) {
   const result = await RefundService.rejectRefund({
     ticketId: req.params.id,
     adminNotes: req.body.adminNotes,
+    resolutionMessage: req.body.resolutionMessage,
   })
   res.json({ success: true, ...result })
 }

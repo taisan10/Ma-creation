@@ -23,10 +23,12 @@ function enqueuePaidReceipt(payment) {
     razorpayPaymentId: payment.razorpayPaymentId,
     paidAt: payment.verifiedAt,
   }).catch((err) => {
-    logger.warn({ paymentId: String(payment._id), err: err.message }, "[Payment] Receipt email enqueue failed");
+    logger.warn(
+      { paymentId: String(payment._id), err: err.message },
+      "[Payment] Receipt email enqueue failed",
+    );
   });
 }
-
 
 function getRazorpayClient() {
   if (!env.razorpayKeyId || !env.razorpayKeySecret) {
@@ -161,7 +163,7 @@ export class PaymentService {
       );
     }
 
-       let payment = await Payment.findOneAndUpdate(
+    let payment = await Payment.findOneAndUpdate(
       { razorpayOrderId, user: userId, status: "created" },
       { razorpayPaymentId, status: "paid", verifiedAt: new Date() },
       { new: true },
@@ -200,7 +202,7 @@ export class PaymentService {
     );
   }
 
-   /**
+  /**
    * Fetch customer payment history (Web & Flutter Unified)
    */
   static async getUserPayments(userId) {
@@ -210,7 +212,7 @@ export class PaymentService {
     // 1. Paid aur Refunded dono orders fetch karein
     const payments = await Payment.find({
       user: user._id,
-      status: { $in: ["paid", "refunded", "refund_failed","failed" ] },
+      status: { $in: ["paid", "refunded", "refund_failed", "failed"] },
     })
       .populate("plan", "name price billing duration features category")
       .sort({ createdAt: -1 })
@@ -224,7 +226,9 @@ export class PaymentService {
     // 2. Is student ke saare refund tickets indexed query se nikaalein
     const paymentIds = payments.map((p) => p._id);
     const tickets = await RefundTicket.find({ payment: { $in: paymentIds } })
-      .select("payment status reason adminNotes resolvedAt razorpayRefundId createdAt")
+      .select(
+        "payment status reason resolutionMessage resolvedAt razorpayRefundId createdAt",
+      )
       .lean();
 
     const ticketMap = new Map();
@@ -254,17 +258,21 @@ export class PaymentService {
       .update(rawBody)
       .digest("hex");
     const sigBuf = Buffer.from(String(signature), "utf8");
-const expBuf = Buffer.from(expected, "utf8");
-if (
-  expBuf.length !== sigBuf.length ||
-  !crypto.timingSafeEqual(expBuf, sigBuf)
-) {
-  throw new AppError("Invalid webhook signature", 400, "BAD_REQUEST");
-}
-       if (event === "payment.captured" && entity?.order_id) {
+    const expBuf = Buffer.from(expected, "utf8");
+    if (
+      expBuf.length !== sigBuf.length ||
+      !crypto.timingSafeEqual(expBuf, sigBuf)
+    ) {
+      throw new AppError("Invalid webhook signature", 400, "BAD_REQUEST");
+    }
+    if (event === "payment.captured" && entity?.order_id) {
       const capturedPayment = await Payment.findOneAndUpdate(
         { razorpayOrderId: entity.order_id, status: "created" },
-        { razorpayPaymentId: entity.id, status: "paid", verifiedAt: new Date() },
+        {
+          razorpayPaymentId: entity.id,
+          status: "paid",
+          verifiedAt: new Date(),
+        },
         { new: true },
       ).populate("plan", "name");
 
@@ -277,14 +285,21 @@ if (
         { status: "failed" },
       );
     }
-
-    if (event === "refund.processed" || event === "refund.created") {
+    if (
+      event === "refund.processed" ||
+      event === "refund.created" ||
+      event === "refund.failed"
+    ) {
       const refundEntity = payload?.refund?.entity || entity;
       const paymentEntity = payload?.payment?.entity;
       const paymentId = refundEntity?.payment_id || paymentEntity?.id;
       const refundId = refundEntity?.id;
       if (paymentId) {
-        await RefundService.handleWebhookRefund(paymentId, refundId);
+        if (event === "refund.failed") {
+          await RefundService.handleWebhookRefundFailed(paymentId, refundId);
+        } else {
+          await RefundService.handleWebhookRefund(paymentId, refundId);
+        }
       }
     }
   }

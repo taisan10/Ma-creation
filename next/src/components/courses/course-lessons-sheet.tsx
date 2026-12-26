@@ -34,6 +34,7 @@ import {
 import { VideoUploadDialog } from "./video-upload-dialog";
 import { VideoPreviewDialog } from "./video-preview-dialog";
 import { VideoEditDialog } from "./video-edit-dialog";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 
 interface CourseLessonsSheetProps {
   course: CourseItem | null;
@@ -114,6 +115,7 @@ export function CourseLessonsSheet({
   const [uploadOpen, setUploadOpen] = useState(false);
   const [reuploadVideo, setReuploadVideo] = useState<VideoItem | null>(null);
   const [editingVideo, setEditingVideo] = useState<VideoItem | null>(null);
+  const [videoToDelete, setVideoToDelete] = useState<VideoItem | null>(null);
   const [previewVideo, setPreviewVideo] = useState<VideoItem | null>(null);
 
   if (!course) return null;
@@ -132,16 +134,20 @@ export function CourseLessonsSheet({
     });
   };
 
-  const handleDeleteVideo = async (video: VideoItem) => {
-    if (confirm(`Are you sure you want to delete lesson "${video.title}"? HLS streams will be purged from MinIO storage.`)) {
-      try {
-        await deleteVideo.mutateAsync({
-          videoId: video._id,
-          courseId: course._id,
-        });
-      } catch {
-        // Handled in mutation hook
-      }
+  const handleDeleteVideo = (video: VideoItem) => {
+    setVideoToDelete(video);
+  };
+
+  const confirmDeleteVideo = async () => {
+    if (!videoToDelete || !course) return;
+    try {
+      await deleteVideo.mutateAsync({
+        videoId: videoToDelete._id,
+        courseId: course._id,
+      });
+      setVideoToDelete(null);
+    } catch {
+      // Handled in mutation hook
     }
   };
 
@@ -382,6 +388,22 @@ export function CourseLessonsSheet({
         open={Boolean(previewVideo)}
         isDraft={Boolean(!course.active || (previewVideo && !previewVideo.active))}
         onOpenChange={(open) => !open && setPreviewVideo(null)}
+      />
+
+      {/* Delete Lesson Confirmation Dialog */}
+      <ConfirmDialog
+        open={Boolean(videoToDelete)}
+        onOpenChange={(open) => !open && setVideoToDelete(null)}
+        title="Delete lesson?"
+        description={
+          videoToDelete
+            ? `Are you sure you want to delete "${videoToDelete.title}"? Its HLS streams will be permanently purged from MinIO storage.`
+            : ""
+        }
+        confirmLabel="Delete Lesson"
+        variant="destructive"
+        isPending={deleteVideo.isPending}
+        onConfirm={confirmDeleteVideo}
       />
     </>
   );

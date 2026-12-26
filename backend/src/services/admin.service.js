@@ -167,7 +167,7 @@ export class AdminService {
           metricField: "revenue",
           accumulator: { $sum: "$amount" },
         }),
-      ),
+      ).option({ maxTimeMS: 5000 }),
 
       User.aggregate(
         buildTrendPipeline({
@@ -176,7 +176,7 @@ export class AdminService {
           metricField: "newUsers",
           accumulator: { $sum: 1 },
         }),
-      ),
+      ).option({ maxTimeMS: 5000 }),
 
      Payment.find()
         .select("name email user plan amount status createdAt razorpayOrderId")

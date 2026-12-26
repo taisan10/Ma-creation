@@ -21,3 +21,7 @@ export const resolveIncidentSchema = z.object({
   adminNotes: z.string().max(500).optional(),
 })
 
+export const refundActionSchema = z.object({
+  adminNotes: z.string().trim().max(500).optional(),
+  resolutionMessage: z.string().trim().max(500).optional(),
+})

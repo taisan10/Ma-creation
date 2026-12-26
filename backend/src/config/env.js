@@ -5,7 +5,7 @@ export const env = {
   clientUrl: process.env.CLIENT_URL || "http://localhost:5173",
   mongoUri: process.env.MONGODB_URI,
   jwtSecret: process.env.JWT_SECRET,
-  streamTokenSecret: process.env.STREAM_TOKEN_SECRET || process.env.JWT_SECRET,
+  streamTokenSecret: process.env.STREAM_TOKEN_SECRET,
   jwtAccessExpiry: process.env.JWT_ACCESS_EXPIRY || "15m",
   jwtRefreshExpiry: process.env.JWT_REFRESH_EXPIRY || "12h",
   razorpayKeyId: process.env.RAZORPAY_KEY_ID,
@@ -48,6 +48,7 @@ export function assertProductionEnv() {
   const coreRequired = {
     MONGODB_URI: env.mongoUri,
     JWT_SECRET: env.jwtSecret,
+    STREAM_TOKEN_SECRET: env.streamTokenSecret,
     REDIS_HOST: process.env.REDIS_HOST,
   };
 
@@ -69,7 +70,6 @@ export function assertProductionEnv() {
       MINIO_ACCESS_KEY: env.minioAccessKey,
       MINIO_SECRET_KEY: env.minioSecretKey,
       MINIO_BUCKET: env.minioBucket,
-      STREAM_TOKEN_SECRET: process.env.STREAM_TOKEN_SECRET ,
     };
     for (const [key, value] of Object.entries(prodRequired)) {
       if (!value) {
@@ -83,6 +83,10 @@ export function assertProductionEnv() {
         if (!env.otpHmacSecret || env.otpHmacSecret === env.jwtSecret) {
       throw new Error('[PRODUCTION ERROR] Distinct "OTP_HMAC_SECRET" is required in production!');
     }
+    if (process.env.STREAM_TOKEN_SECRET === env.otpHmacSecret) {
+  throw new Error('[PRODUCTION ERROR] "STREAM_TOKEN_SECRET" must differ from "OTP_HMAC_SECRET"!');
+}
+
     if (env.emailProvider === "brevo") {
       const brevoRequired = {
         OTP_HMAC_SECRET: env.otpHmacSecret,
@@ -99,8 +103,8 @@ export function assertProductionEnv() {
         }
       }
     } else {
-      console.warn('[CONFIG WARNING] NODE_ENV=production with EMAIL_PROVIDER!=brevo; emails will only log to console.');
-    }
+  throw new Error('[PRODUCTION ERROR] "EMAIL_PROVIDER" must be "brevo" in production!');
+}
 
   }
 }

@@ -21,9 +21,12 @@ const schema = new mongoose.Schema(
     },
     title: { type: String, required: true, trim: true, maxLength: 160 },
     description: { type: String, maxLength: 2000 },
-    thumbnailUrl: { type: String, maxLength: 500 },
+    
     order: { type: Number, default: 0 },
     active: { type: Boolean, default: true },
+
+    thumbnailKey: { type: String, trim: true, maxLength: 500, default: null },
+thumbnailMimeType: { type: String, enum: ["image/jpeg", "image/png", "image/webp", null], default: null },
   },
   { timestamps: true },
 );

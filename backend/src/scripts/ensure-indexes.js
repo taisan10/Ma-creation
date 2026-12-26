@@ -2,7 +2,7 @@ import { connectDB, disconnectDB } from '../config/db.js'
 import Payment from '../models/LMS/Payment.js'
 import User from '../models/AUTH/User.js'
 import RefreshToken from '../models/AUTH/RefreshToken.js'
-
+import RefundTicket from '../models/LMS/RefundTicket.js'
 
 async function ensureHighConcurrencyIndexes() {
  
@@ -32,17 +32,8 @@ async function ensureHighConcurrencyIndexes() {
       background: true,
     }
   )
-
-  await Payment.collection.createIndex(
-    { createdAt: 1, amount: 1 },
-    {
-      name: 'idx_payment_paid_stats',
-      partialFilterExpression: { status: 'paid' },
-      background: true,
-    },
-  )
-
-
+  
+  
   await User.collection.createIndex(
     { createdAt: 1 },
     {
@@ -51,6 +42,27 @@ async function ensureHighConcurrencyIndexes() {
       background: true,
     },
   )
+  
+    await Payment.collection.createIndex(
+      { createdAt: 1, amount: 1 },
+      {
+        name: 'idx_payment_paid_stats',
+        partialFilterExpression: { status: 'paid' },
+        background: true,
+      },
+    )
+
+    await RefundTicket.collection.createIndex(
+  { payment: 1 },
+  {
+    name: 'idx_refund_active_unique',
+    unique: true,
+    partialFilterExpression: {
+      status: { $in: ['pending_review', 'processing', 'approved'] },
+    },
+    background: true,
+  },
+)
 
 
   

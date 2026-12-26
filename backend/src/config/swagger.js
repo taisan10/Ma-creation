@@ -29,7 +29,7 @@ export const swaggerSpec = {
         type: "apiKey",
         in: "header",
         name: "x-client-platform",
-        description: "Send 'MOBILE_ANDROID' or 'MOBILE_IOS' (default: 'WEB') to receive refreshToken in JSON body",      },
+        description: "Default: 'MOBILE_ANDROID'. Send 'MOBILE_ANDROID' or 'MOBILE_IOS' to receive refreshToken in JSON body, or send 'WEB' for HttpOnly cookie auth.",      },
     },
     schemas: {
       ErrorResponse: {
@@ -194,6 +194,7 @@ ResetPasswordRequest: {
       post: {
         tags: ["Authentication"],
         summary: "Register new student/user (sends 6-digit OTP)",
+        description: "TODO (post-launch anti-enumeration): Currently returns 409 when a verified/admin email already exists. Planned update: return generic 201 message ('If this email is eligible, a verification code has been sent') once Web/Flutter signup UI is updated to match.",
         requestBody: {
           required: true,
           content: {

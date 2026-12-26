@@ -53,7 +53,7 @@ function createActionLimiter(max, message, options = {}) {
  */
 // production mai deploy se pahle ise 150 se 5 krna h reminder dilana ok
 export const authLimiter = createActionLimiter(
-  150,
+  5,
   "Too many authentication attempts. Please try again after 15 minutes.",
 );
 

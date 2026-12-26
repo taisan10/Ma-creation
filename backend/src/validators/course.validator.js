@@ -1,6 +1,9 @@
 import { z } from 'zod'
 
 const OBJECT_ID_REGEX = /^[0-9a-fA-F]{24}$/
+const isSafeThumbnailUrl = (val) =>
+  val === '' || /^https?:\/\//i.test(val) || /^\/(?!\/)/.test(val)
+const SLUG_REGEX = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
 
 export const objectIdParamSchema = z.object({
   id: z.string().regex(OBJECT_ID_REGEX, 'Invalid ID format'),
@@ -22,7 +25,6 @@ export const createCourseSchema = z.object({
   plan: z.string().regex(OBJECT_ID_REGEX, 'Invalid plan ID'),
   title: z.string().min(1, 'Course title is required').max(160),
   description: z.string().max(2000).optional(),
-  thumbnailUrl: z.string().max(500).optional(),
   order: z.number().int().min(0).optional(),
   active: z.boolean().optional(),
 })
@@ -33,7 +35,6 @@ export const updateCourseSchema = z
     plan: z.string().regex(OBJECT_ID_REGEX, 'Invalid plan ID').optional(),
     title: z.string().trim().min(1, 'Course title cannot be empty').max(160).optional(),
     description: z.string().max(2000).optional(),
-    thumbnailUrl: z.string().max(500).optional(),
     order: z.number().int().min(0).optional(),
     active: z.boolean().optional(),
   })
@@ -61,9 +62,7 @@ export const createVideoMetaSchema = z.object({
 })
 
 
-const SLUG_REGEX = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
-const isSafeThumbnailUrl = (val) =>
-  val === '' || /^https?:\/\//i.test(val) || /^\/(?!\/)/.test(val)
+
 
 export const updateCategorySchema = z
   .object({

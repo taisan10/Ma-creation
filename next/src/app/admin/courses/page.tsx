@@ -39,8 +39,10 @@ import {
 } from "@/hooks/queries/use-courses";
 import { CoursesKpiCards } from "@/components/courses/courses-kpi-cards";
 import { CourseDialog } from "@/components/courses/course-dialog";
+import { CourseThumbnail } from "@/components/courses/course-thumbnail";
 import { CourseLessonsSheet } from "@/components/courses/course-lessons-sheet";
 import { CategoryManagerDialog } from "@/components/courses/category-manager-dialog";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 
 type FilterTab = "all" | "active" | "inactive";
 
@@ -76,6 +78,7 @@ export default function AdminCoursesPage() {
   const [editingCourse, setEditingCourse] = useState<CourseItem | null>(null);
   const [categoryManagerOpen, setCategoryManagerOpen] = useState(false);
   const [activeCourseIdForLessons, setActiveCourseIdForLessons] = useState<string | null>(null);
+  const [courseToDelete, setCourseToDelete] = useState<CourseItem | null>(null);
 
   const activeCourseForLessons = useMemo(
     () => courses.find((c) => c._id === activeCourseIdForLessons) ?? null,
@@ -117,16 +120,20 @@ export default function AdminCoursesPage() {
     return filteredCourses.slice(start, start + pageSize);
   }, [filteredCourses, page, pageSize]);
 
-  const handleDeleteCourse = async (course: CourseItem) => {
-    if (confirm(`Are you sure you want to delete course "${course.title}"? Associated video streams will be removed.`)) {
-      try {
-        await deleteCourse.mutateAsync(course._id);
-        if (activeCourseIdForLessons === course._id) {
-          setActiveCourseIdForLessons(null);
-        }
-      } catch {
-        // Handled in mutation hook
+  const handleDeleteCourse = (course: CourseItem) => {
+    setCourseToDelete(course);
+  };
+
+  const confirmDeleteCourse = async () => {
+    if (!courseToDelete) return;
+    try {
+      await deleteCourse.mutateAsync(courseToDelete._id);
+      if (activeCourseIdForLessons === courseToDelete._id) {
+        setActiveCourseIdForLessons(null);
       }
+      setCourseToDelete(null);
+    } catch {
+      // Handled in mutation hook
     }
   };
 
@@ -302,15 +309,24 @@ export default function AdminCoursesPage() {
                   return (
                     <TableRow key={course._id} className="transition-colors hover:bg-muted/40">
                       {/* Title & Description */}
-                      <TableCell className="max-w-[300px]">
-                        <div className="font-medium text-sm text-foreground truncate">
-                          {course.title}
-                        </div>
-                        {course.description && (
-                          <div className="text-xs text-muted-foreground truncate mt-0.5">
-                            {course.description}
+                      <TableCell className="max-w-[320px]">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <CourseThumbnail
+                            src={course.thumbnailUrl}
+                            alt={course.title}
+                            className="h-[27px] w-12"
+                          />
+                          <div className="min-w-0">
+                            <div className="font-medium text-sm text-foreground truncate">
+                              {course.title}
+                            </div>
+                            {course.description && (
+                              <div className="text-xs text-muted-foreground truncate mt-0.5">
+                                {course.description}
+                              </div>
+                            )}
                           </div>
-                        )}
+                        </div>
                       </TableCell>
 
                       {/* Category */}
@@ -440,6 +456,22 @@ export default function AdminCoursesPage() {
         course={activeCourseForLessons}
         open={Boolean(activeCourseForLessons)}
         onOpenChange={(open) => !open && setActiveCourseIdForLessons(null)}
+      />
+
+      {/* Delete Course Confirmation Dialog */}
+      <ConfirmDialog
+        open={Boolean(courseToDelete)}
+        onOpenChange={(open) => !open && setCourseToDelete(null)}
+        title="Delete course?"
+        description={
+          courseToDelete
+            ? `Are you sure you want to delete "${courseToDelete.title}"? Associated video streams will be permanently removed.`
+            : ""
+        }
+        confirmLabel="Delete Course"
+        variant="destructive"
+        isPending={deleteCourse.isPending}
+        onConfirm={confirmDeleteCourse}
       />
     </div>
   );

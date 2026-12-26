@@ -9,11 +9,13 @@ import type { RefundTicket } from "@/hooks/queries/use-refund-tickets";
 interface ApproveRefundParams {
   ticketId: string;
   adminNotes?: string;
+  resolutionMessage?: string;
 }
 
 interface RejectRefundParams {
   ticketId: string;
   adminNotes?: string;
+  resolutionMessage?: string;
 }
 
 interface ApproveResponse {
@@ -36,10 +38,10 @@ export function useRefundActions() {
 
   // 1. Approve Refund (Gateway Refund + Access Revocation)
   const approveMutation = useMutation<ApproveResponse, Error, ApproveRefundParams>({
-    mutationFn: ({ ticketId, adminNotes }) =>
+    mutationFn: ({ ticketId, adminNotes, resolutionMessage }) =>
       api<ApproveResponse>(`/admin/refunds/${ticketId}/approve`, {
         method: "POST",
-        body: JSON.stringify({ adminNotes }),
+        body: JSON.stringify({ adminNotes, resolutionMessage }),
       }),
 
     onSuccess: (data) => {
@@ -63,10 +65,10 @@ export function useRefundActions() {
 
   // 2. Reject Refund (Keep Enrollment & Video Access)
   const rejectMutation = useMutation<RejectResponse, Error, RejectRefundParams>({
-    mutationFn: ({ ticketId, adminNotes }) =>
+    mutationFn: ({ ticketId, adminNotes, resolutionMessage }) =>
       api<RejectResponse>(`/admin/refunds/${ticketId}/reject`, {
         method: "POST",
-        body: JSON.stringify({ adminNotes }),
+        body: JSON.stringify({ adminNotes, resolutionMessage }),
       }),
 
     onSuccess: () => {

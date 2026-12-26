@@ -73,26 +73,13 @@ export class AuthService {
       throw new Error("Invalid email or password");
     }
 
-    // Check account active status
-    if (!user.isActive) {
-      throw new AppError(
-        "Account is deactivated. Please contact support.",
-        403,
-        "ACCOUNT_INACTIVE",
-      );
+       // 1. Check lockout silently without leaking account existence
+    const isLocked = user.lockedUntil && user.lockedUntil > new Date();
+    if (isLocked || !user.isActive) {
+      await verifyPassword(DUMMY_ARGON2_HASH, password).catch(() => {});
+      throw new Error("Invalid email or password");
     }
-
-    // Check account lockout status
-    if (user.lockedUntil && user.lockedUntil > new Date()) {
-      const waitMinutes = Math.ceil(
-        (user.lockedUntil.getTime() - Date.now()) / 60000,
-      );
-      throw new AppError(
-        `Account is temporarily locked due to failed attempts. Please try again in ${waitMinutes} minute(s).`,
-        423,
-        "ACCOUNT_LOCKED",
-      );
-    }
+    
 
     // Verify password with Argon2id
     const isValid = await verifyPassword(user.passwordHash, password);
@@ -424,7 +411,14 @@ return { requiresVerification: true, email: user.email, expiresInMinutes };
       return { sent: true };
     }
 
-    await dispatchVerificationOtp(user);
+     try {
+      await dispatchVerificationOtp(user);
+    } catch (err) {
+      if (err?.code === "OTP_COOLDOWN" || err?.code === "OTP_DAILY_LIMIT") {
+        return { sent: true };
+      }
+      throw err;
+    }
     return { sent: true };
   }
 
@@ -439,10 +433,17 @@ return { requiresVerification: true, email: user.email, expiresInMinutes };
     return { sent: true };
   }
 
-  await dispatchVerificationOtp(user, null, "reset_password");
-  return { sent: true };
-}
-
+  try {
+      await dispatchVerificationOtp(user, null, "reset_password");
+    } catch (err) {
+      if (err?.code === "OTP_COOLDOWN" || err?.code === "OTP_DAILY_LIMIT") {
+        return { sent: true };
+      }
+      throw err;
+    }
+    return { sent: true };
+  }
+  
 static async resetPassword(email, otp, newPassword) {
   const normalizedEmail = normalizeEmail(email);
   const { userId } = await OtpService.verifyOtp({

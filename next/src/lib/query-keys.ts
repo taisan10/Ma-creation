@@ -28,6 +28,8 @@ export const adminKeys = {
   // Refunds & Support Tickets
   refunds: () =>
     [...adminKeys.all, "refunds"] as const,
+  refundContext: (id: string) =>
+    [...adminKeys.all, "refunds", "context", id] as const,
 
   // Catalog (Services & Plans)
   catalog: (resource?: "services" | "plans") =>

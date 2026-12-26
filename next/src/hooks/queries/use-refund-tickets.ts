@@ -44,6 +44,7 @@ export interface RefundTicket {
   reason: string;
   status: RefundStatus;
   adminNotes?: string | null;
+  resolutionMessage?: string | null;
   razorpayRefundId?: string | null;
   resolvedAt?: string | null;
   createdAt: string;
@@ -61,6 +62,32 @@ export interface RefundStats {
   approvedCount: number;
   rejectedCount: number;
   totalRefundedAmount: number;
+}
+
+export interface RefundVideoProgress {
+  videoId: string;
+  title: string;
+  courseTitle: string;
+  durationSeconds: number;
+  watchedSeconds: number;
+  completedWatches: number;
+  lastWatchedAt: string | null;
+}
+
+export interface RefundContext {
+  watchPercent: number;
+  watchedVideos: number;
+  completedVideos: number;
+  totalVideos: number;
+  totalWatchedSeconds: number;
+  totalDurationSeconds: number;
+  lastWatchedAt: string | null;
+  videos: RefundVideoProgress[];
+}
+
+export interface RefundContextResponse {
+  success: boolean;
+  context: RefundContext;
 }
 
 /**
@@ -108,6 +135,16 @@ export function useRefundTickets() {
     tickets,
     stats,
   };
+}
+
+export function useRefundContext(ticketId: string | null, enabled: boolean) {
+  return useQuery<RefundContextResponse>({
+    queryKey: adminKeys.refundContext(ticketId ?? ""),
+    queryFn: () =>
+      api<RefundContextResponse>(`/admin/refunds/${ticketId}/context`),
+    enabled: Boolean(ticketId && enabled),
+    staleTime: 60 * 1000,
+  });
 }
 
 export { useRefundActions } from "@/hooks/mutations/use-refund-actions";

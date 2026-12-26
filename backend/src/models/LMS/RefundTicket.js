@@ -50,6 +50,12 @@ const schema = new mongoose.Schema(
       maxLength: 500,
       default: null,
     },
+        resolutionMessage: {
+      type: String,
+      trim: true,
+      maxLength: 500,
+      default: null,
+    },
     resolvedAt: {
       type: Date,
       default: null,

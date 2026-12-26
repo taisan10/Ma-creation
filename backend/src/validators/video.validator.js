@@ -74,3 +74,13 @@ export const watchEventSchema = z.object({
     .default(0),
      positionSeconds: z.number().min(0).transform(Math.floor).optional(),
 });
+
+
+export const videoIdParamSchema = z.object({
+  videoId: z.string().regex(objectIdRegex, "Invalid video ID format"),
+});
+
+export const hlsSegmentParamSchema = z.object({
+  videoId: z.string().regex(objectIdRegex, "Invalid video ID format"),
+  segment: z.string().min(1).max(120).regex(/^[a-zA-Z0-9._-]+$/, "Invalid segment name"),
+});
