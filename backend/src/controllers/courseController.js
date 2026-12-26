@@ -85,3 +85,13 @@ export async function updateVideoMeta(req, res) {
   const video = await CourseService.updateVideoMeta(req.params.id, req.body)
   res.json({ success: true, video })
 }
+
+export async function uploadCourseThumbnail(req, res) {
+  const result = await CourseService.setCourseThumbnail(req.params.id, req.thumbnail)
+  res.json({ success: true, ...result })
+}
+
+export async function deleteCourseThumbnail(req, res) {
+  const result = await CourseService.removeCourseThumbnail(req.params.id)
+  res.json({ success: true, ...result })
+}

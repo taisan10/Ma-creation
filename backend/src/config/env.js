@@ -24,6 +24,8 @@ export const env = {
   minioAccessKey: process.env.MINIO_ACCESS_KEY,
   minioSecretKey: process.env.MINIO_SECRET_KEY,
   minioBucket: process.env.MINIO_BUCKET || "ma-course-videos",
+   minioPublicBucket: process.env.MINIO_PUBLIC_BUCKET || "ma-public-assets",
+  publicMediaUrl: (process.env.PUBLIC_MEDIA_URL || "/media").replace(/\/+$/, ""),
   videoWatchMultiplier: Number(process.env.VIDEO_WATCH_MULTIPLIER || 2),
   videoPlaybackUrlTtlSeconds: Number(
     process.env.VIDEO_PLAYBACK_URL_TTL_SECONDS || 1800,
@@ -70,7 +72,8 @@ export function assertProductionEnv() {
       MINIO_ACCESS_KEY: env.minioAccessKey,
       MINIO_SECRET_KEY: env.minioSecretKey,
       MINIO_BUCKET: env.minioBucket,
-    };
+            PUBLIC_MEDIA_URL: process.env.PUBLIC_MEDIA_URL,
+           };
     for (const [key, value] of Object.entries(prodRequired)) {
       if (!value) {
         throw new Error(`[PRODUCTION ERROR] "${key}" is strictly required in production!`);

@@ -1,8 +1,7 @@
 import { z } from 'zod'
 
 const OBJECT_ID_REGEX = /^[0-9a-fA-F]{24}$/
-const isSafeThumbnailUrl = (val) =>
-  val === '' || /^https?:\/\//i.test(val) || /^\/(?!\/)/.test(val)
+
 const SLUG_REGEX = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
 
 export const objectIdParamSchema = z.object({
@@ -87,11 +86,6 @@ export const updateVideoMetaSchema = z
   .object({
     title: z.string().trim().min(1, 'Video title cannot be empty').max(160).optional(),
     description: z.string().max(2000).optional(),
-    thumbnailUrl: z
-      .string()
-      .max(500)
-      .refine(isSafeThumbnailUrl, 'Thumbnail URL must be http(s) or a relative path')
-      .optional(),
     order: z.number().int().min(0).optional(),
     maxWatchMultiplier: z.number().min(1).max(10).nullable().optional(),
     active: z.boolean().optional(),

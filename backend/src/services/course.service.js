@@ -1,3 +1,4 @@
+import { minioClient, PUBLIC_ASSET_BUCKET } from "../config/minio.js";
 import { AppError } from "../utils/AppError.js";
 import Category from "../models/LMS/Category.js";
 import Course from "../models/LMS/Course.js";
@@ -21,8 +22,8 @@ const MONGO_DUPLICATE_KEY = 11000;
 
 const ALLOWED_FIELDS = {
   category: ["name", "slug", "description", "order", "active"],
-  course: ["category", "plan", "title", "description", "thumbnailUrl", "order", "active"],
-  video: ["title", "description", "thumbnailUrl", "order", "maxWatchMultiplier", "active"],
+  course: ["category", "plan", "title", "description", "order", "active"],
+  video: ["title", "description", "order", "maxWatchMultiplier", "active"],
 };
 
 
@@ -110,6 +111,29 @@ async function assertUniqueVideoTitle(courseId, title, excludeId) {
   }
 }
 
+function buildCourseThumbnailUrl(course) {
+  return course?.thumbnailKey
+    ? `${env.publicMediaUrl}/${course.thumbnailKey}`
+    : null;
+}
+
+function serializeCourse(course) {
+  if (!course) return course;
+  const obj = typeof course.toObject === "function" ? course.toObject() : { ...course };
+  const thumbnailUrl = buildCourseThumbnailUrl(obj);
+  delete obj.thumbnailKey;
+  delete obj.thumbnailMimeType;
+  return { ...obj, thumbnailUrl };
+}
+
+function deletePublicObject(key) {
+  if (!key) return;
+  // Fire-and-forget: never blocks API response p95/p99 on MinIO delete
+  minioClient.removeObject(PUBLIC_ASSET_BUCKET, key).catch((err) => {
+    console.error(`[MinIO] Failed to remove public asset "${key}":`, err.message);
+  });
+}
+
 
 export class CourseService {
 
@@ -155,7 +179,7 @@ export class CourseService {
     if (!category) throw new AppError("Category not found", 404, "NOT_FOUND");
 
     const courses = await Course.find({ category: category._id })
-      .select("_id")
+      .select("_id thumbnailKey")
       .lean();
     if (!courses.length) return;
 
@@ -169,6 +193,7 @@ export class CourseService {
       Course.deleteMany({ category: category._id }),
     ]);
 
+     for (const c of courses) deletePublicObject(c.thumbnailKey);
     await purgeVideos(videos);
   }
 
@@ -179,7 +204,8 @@ export class CourseService {
     const data = pickAllowed(rawData, ALLOWED_FIELDS.course);
     await assertCourseRefsExist(data);
     try {
-      return await Course.create(data);
+      const course = await Course.create(data);
+      return serializeCourse(course);
     } catch (err) {
       throwIfDuplicateKey(
         err,
@@ -201,7 +227,7 @@ export class CourseService {
         .populate("category", "name slug")
         .populate("plan", "name price")
         .lean();
-      return assertFound(course, "Course");
+    return serializeCourse(assertFound(course, "Course"));
     } catch (err) {
       throwIfDuplicateKey(
         err,
@@ -213,20 +239,23 @@ export class CourseService {
 
 
     static async listCoursesAdmin(limit = DEFAULT_ADMIN_LIMIT) {
-    return await Course.find()
+   const courses = await Course.find()
       .populate("category", "name slug")
       .populate("plan", "name price")
       .sort({ order: 1, createdAt: 1 })
       .limit(limit)
       .lean();
+       return courses.map(serializeCourse);
   }
 
 
   static async deleteCourse(courseId) {
     const course = await Course.findByIdAndDelete(courseId)
-      .select("_id")
+      .select("_id thumbnailKey")
       .lean();
     if (!course) throw new AppError("Course not found", 404, "NOT_FOUND");
+
+      deletePublicObject(course.thumbnailKey);
 
     const videos = await Video.find({ course: course._id })
       .select("_id course hlsDirectory")
@@ -398,7 +427,7 @@ export class CourseService {
         _id: course._id,
         title: course.title,
         description: course.description,
-        thumbnailUrl: course.thumbnailUrl,
+        thumbnailUrl: buildCourseThumbnailUrl(course),
         planName: course.plan?.name,
       });
     }
@@ -412,7 +441,7 @@ export class CourseService {
       active: true,
     })
       .select(
-        "title description order durationSeconds thumbnailUrl maxWatchMultiplier isHlsReady",
+        "title description order durationSeconds maxWatchMultiplier isHlsReady",
       )
       .sort({ order: 1, createdAt: 1 })
       .lean();
@@ -444,5 +473,49 @@ export class CourseService {
         lastWatchedAt: log?.lastWatchedAt || null,
       };
     });
+  }
+
+    static async setCourseThumbnail(courseId, { key, mimeType }) {
+    let previous;
+    try {
+      previous = await Course.findByIdAndUpdate(
+        courseId,
+        { $set: { thumbnailKey: key, thumbnailMimeType: mimeType } },
+        { new: false, runValidators: true },
+      )
+        .select("_id thumbnailKey")
+        .lean();
+    } catch (err) {
+      deletePublicObject(key);
+      throw err;
+    }
+
+    if (!previous) {
+      deletePublicObject(key);
+      throw new AppError("Course not found", 404, "NOT_FOUND");
+    }
+
+    if (previous.thumbnailKey && previous.thumbnailKey !== key) {
+      deletePublicObject(previous.thumbnailKey);
+    }
+
+    return {
+      _id: previous._id,
+      thumbnailUrl: `${env.publicMediaUrl}/${key}`,
+    };
+  }
+
+  static async removeCourseThumbnail(courseId) {
+    const previous = await Course.findByIdAndUpdate(
+      courseId,
+      { $set: { thumbnailKey: null, thumbnailMimeType: null } },
+      { new: false },
+    )
+      .select("_id thumbnailKey")
+      .lean();
+    assertFound(previous, "Course");
+
+    deletePublicObject(previous.thumbnailKey);
+    return { _id: previous._id, thumbnailUrl: null };
   }
 }

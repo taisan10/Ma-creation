@@ -18,7 +18,7 @@ const MAX_BOOK_BYTES = 50 * 1024 * 1024; // 50 MB
 const OBJECT_ID_REGEX = /^[0-9a-fA-F]{24}$/;
 
 // --- Shared Reusable Helpers ---
-const drain = (stream) => {
+export const drain = (stream) => {
   stream?.unpipe?.();
   stream?.resume?.();
 };
@@ -29,7 +29,7 @@ const safeFilename = (name, fallback = "file") =>
     .replace(/[^a-zA-Z0-9._-]/g, "_")
     .replace(/^\.+/, "");
 
-const bindAbortWatcher = (req, cleanup) => {
+export const bindAbortWatcher = (req, cleanup) => {
   req.on("aborted", () => cleanup("client_aborted"));
   req.on("close", () => {
     if (!req.complete) cleanup("connection_closed_prematurely");
@@ -39,7 +39,7 @@ const bindAbortWatcher = (req, cleanup) => {
 /**
  * Safely creates a Busboy instance with defensive payload and field limits
  */
-const createBusboy = (req, limits = {}) => {
+export const createBusboy = (req, limits = {}) => {
   try {
     return Busboy({
       headers: req.headers,

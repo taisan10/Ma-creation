@@ -4,7 +4,7 @@ import './instrument.js';
 import app from './app.js'
 import { connectDB, disconnectDB } from './config/db.js'
 import { env } from './config/env.js'
-import { ensureVideoBucket } from './config/minio.js'
+import { ensureBuckets } from './config/minio.js'
 
 
 let server
@@ -21,9 +21,9 @@ async function start() {
     // logged as a WARNING, not a fatal crash -- every feature except video
     // upload/playback still works fine without it.
     try {
-      await ensureVideoBucket()
+      await ensureBuckets()
     } catch (minioError) {
-      console.warn('[minio] could not connect -- video upload/playback will not work until this is fixed.')
+      console.warn('[minio] could not connect -- media upload/playback will not work until this is fixed.')
       console.warn(`[minio] ${minioError.message}`)
       console.warn('[minio] check backend/.env MINIO_* values and confirm the MinIO container/service is running.')
     }
@@ -57,6 +57,7 @@ process.on('uncaughtException', error => {
   shutdown('uncaughtException').catch(() => process.exit(1))
 })
 
-if (process.env.NODE_ENV !== 'test') start()
+if (process.env.NODE_ENV !== 'test')  start()
+   
 
 export default app

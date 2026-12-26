@@ -11,7 +11,6 @@ const schema = new mongoose.Schema(
     description: { type: String, maxLength: 2000 },
     order: { type: Number, default: 0 },
     durationSeconds: { type: Number, default: 0 },
-    thumbnailUrl: { type: String, maxLength: 500 },
 
      // 🔒 Life-Cycle Status Pipeline
     status: {

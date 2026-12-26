@@ -94,3 +94,39 @@ Solution (Deploy Step / Point 5 me Lagayenge):
 .env me exact comma-separated allowlist banayein: ALLOWED_ORIGINS=https://yourdomain.com,https://admin.yourdomain.com
 Ek shared helper me new URL(origin).origin nikal kar exact Set.has(exactOrigin) check karein (startsWith aur includes poori tarah khatam!).
 localhost / pinggy / trycloudflare sirf tab allow hon jab process.env.NODE_ENV !== "production" ho — live production me zero tunnels allowed!
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<!-- 
+
+
+# {$APP_DOMAIN:yourdomain.com} {
+:80 {
+     reverse_proxy backend:5000
+    # @api path /api/*
+    # handle @api {
+    #     reverse_proxy backend:5000
+    # }
+    # handle {
+    #     reverse_proxy frontend:80
+    # }
+}
+
+# {$CDN_DOMAIN:cdn.yourdomain.com} {
+#     reverse_proxy minio:9000
+#     request_body {
+#         max_size 0
+#     }
+# } -->

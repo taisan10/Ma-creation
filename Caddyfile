@@ -1,20 +1,26 @@
+# TODO (#4 Deploy Day): add handle_path /media/* -> minio:9000/ma-public-assets{path}
+# (GET/HEAD only, block trailing slash, strip Authorization/Cookie, immutable 1yr cache, nosniff)
 
-# {$APP_DOMAIN:yourdomain.com} {
+
+
 :80 {
-     reverse_proxy backend:5000
-    # @api path /api/*
-    # handle @api {
-    #     reverse_proxy backend:5000
-    # }
-    # handle {
-    #     reverse_proxy frontend:80
-    # }
+    handle_path /media/* {
+        @blocked_method not method GET HEAD
+        respond @blocked_method 405
+
+        @trailing_slash path */
+        respond @trailing_slash 403
+        
+        rewrite * /ma-public-assets{path}?
+        reverse_proxy minio:9000 {
+            header_up -Authorization
+            header_up -Cookie
+            header_down Cache-Control "public, max-age=31536000, immutable"
+            header_down X-Content-Type-Options "nosniff"
+        }
+    }
+
+    handle {
+        reverse_proxy backend:5000
+    }
 }
-
-# {$CDN_DOMAIN:cdn.yourdomain.com} {
-#     reverse_proxy minio:9000
-#     request_body {
-#         max_size 0
-#     }
-# }
-

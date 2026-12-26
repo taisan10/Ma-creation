@@ -43,7 +43,6 @@ export interface VideoItem {
   description?: string;
   order: number;
   durationSeconds: number;
-  thumbnailUrl?: string | null;
   status: "PENDING" | "UPLOADING" | "QUEUED" | "PROCESSING" | "READY" | "FAILED";
   processingProgress: number;
   errorMessage?: string | null;
@@ -203,8 +202,13 @@ export function useCourseMutations() {
       return { previous };
     },
     onSuccess: (res, variables) => {
+      if (!res?.course) {
+        queryClient.invalidateQueries({ queryKey: adminKeys.courses() });
+        toast.success("Course updated successfully");
+        return;
+      }
       queryClient.setQueryData<CourseItem[]>(adminKeys.courses(), (old) =>
-        old ? old.map((c) => (c._id === variables.courseId ? res.course : c)) : old,
+        old ? old.map((c) => (c?._id === variables.courseId ? res.course : c)) : old,
       );
       const keys = Object.keys(variables.data);
       if (keys.length === 1 && keys[0] === "active") {
@@ -365,7 +369,6 @@ export function useCourseMutations() {
       data: Partial<{
         title: string;
         description: string;
-        thumbnailUrl: string;
         order: number;
         maxWatchMultiplier: number | null;
         active: boolean;
@@ -409,7 +412,7 @@ export function useCourseMutations() {
     mutationFn: async ({ courseId, file }: { courseId: string; file: File }) => {
       const formData = new FormData();
       formData.append("thumbnail", file, file.name);
-      return await api<{ success: boolean; course: CourseItem }>(
+      return await api<{ success: boolean; _id: string; thumbnailUrl: string | null }>(
         `/admin/lms/courses/${courseId}/thumbnail`,
         {
           method: "POST",
@@ -419,7 +422,11 @@ export function useCourseMutations() {
     },
     onSuccess: (res, variables) => {
       queryClient.setQueryData<CourseItem[]>(adminKeys.courses(), (old) =>
-        old ? old.map((c) => (c._id === variables.courseId ? res.course : c)) : old,
+        old
+          ? old.map((c) =>
+              c._id === variables.courseId ? { ...c, thumbnailUrl: res.thumbnailUrl } : c,
+            )
+          : old,
       );
       toast.success("Course thumbnail updated");
     },
@@ -430,7 +437,7 @@ export function useCourseMutations() {
 
   const deleteCourseThumbnail = useMutation({
     mutationFn: async (courseId: string) => {
-      return await api<{ success: boolean; course: CourseItem }>(
+      return await api<{ success: boolean; _id: string; thumbnailUrl: null }>(
         `/admin/lms/courses/${courseId}/thumbnail`,
         {
           method: "DELETE",
@@ -439,7 +446,11 @@ export function useCourseMutations() {
     },
     onSuccess: (res, courseId) => {
       queryClient.setQueryData<CourseItem[]>(adminKeys.courses(), (old) =>
-        old ? old.map((c) => (c._id === courseId ? res.course : c)) : old,
+        old
+          ? old.map((c) =>
+              c._id === courseId ? { ...c, thumbnailUrl: res.thumbnailUrl } : c,
+            )
+          : old,
       );
       toast.success("Course thumbnail removed");
     },

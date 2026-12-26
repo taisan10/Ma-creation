@@ -161,7 +161,7 @@ services:
   tunnel:
     image: cloudflare/cloudflared:2024.11.0
     container_name: lms_tunnel
-    command: tunnel --url http://backend:5000 --no-autoupdate
+    command: tunnel --url http://caddy:80 --no-autoupdate
     networks:
       - lms_internal
     depends_on:
